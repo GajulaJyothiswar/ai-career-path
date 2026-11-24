@@ -16,27 +16,43 @@ from app.models import (
 )
 from app.models.base import utcnow
 from app.services.auth_service import log_activity
+from app.services.tenant_service import can_access_student_profile, require_membership
 from app.utils.errors import ApiError
 from app.utils.validators import clean_text
-from .decorators import roles_required
+from .decorators import membership_required, roles_required
 
 bp = Blueprint("counsellor", __name__, url_prefix="/counsellor")
 
 
+def _tenant_id() -> int:
+    return require_membership("counsellor").institution_id
+
+
 def _current_counsellor():
+    _tenant_id()
     profile = current_user.counsellor_profile
     if profile is None or not profile.is_active:
         raise ApiError("Counsellor profile is unavailable.", 403, "forbidden")
     return profile
 
 
+def _visible_assignments(counsellor):
+    assignments = StudentCounsellorAssignment.query.filter_by(
+        counsellor_profile_id=counsellor.id,
+        institution_id=_tenant_id(),
+        is_active=True,
+    ).all()
+    return [item for item in assignments if can_access_student_profile(item.student_profile_id)]
+
+
 def _assigned_student(counsellor, profile_id: int) -> StudentProfile:
     assignment = StudentCounsellorAssignment.query.filter_by(
         counsellor_profile_id=counsellor.id,
         student_profile_id=profile_id,
+        institution_id=_tenant_id(),
         is_active=True,
     ).first()
-    if assignment is None:
+    if assignment is None or not can_access_student_profile(profile_id):
         raise ApiError("Student is not assigned to you.", 404, "not_found")
     return assignment.student
 
@@ -101,13 +117,22 @@ def _student_card(profile: StudentProfile) -> dict:
 @bp.get("/overview")
 @login_required
 @roles_required("counsellor")
+@membership_required("counsellor")
 def overview():
     counsellor = _current_counsellor()
-    assignments = [item.student for item in counsellor.assignments if item.is_active and item.student]
+    assignments = [item.student for item in _visible_assignments(counsellor) if item.student]
     roadmaps = LearningRoadmap.query.filter(
         LearningRoadmap.student_profile_id.in_([item.id for item in assignments])
     ).all() if assignments else []
-    notes = GuidanceNote.query.filter_by(counsellor_profile_id=counsellor.id).count()
+    visible_ids = [item.id for item in assignments]
+    notes = (
+        GuidanceNote.query.filter(
+            GuidanceNote.counsellor_profile_id == counsellor.id,
+            GuidanceNote.student_profile_id.in_(visible_ids),
+        ).count()
+        if visible_ids
+        else 0
+    )
     return jsonify(
         {
             "overview": {
@@ -127,15 +152,17 @@ def overview():
 @bp.get("/students")
 @login_required
 @roles_required("counsellor")
+@membership_required("counsellor")
 def list_students():
     counsellor = _current_counsellor()
-    assignments = [item.student for item in counsellor.assignments if item.is_active and item.student]
+    assignments = [item.student for item in _visible_assignments(counsellor) if item.student]
     return jsonify({"students": [_student_card(item) for item in assignments]})
 
 
 @bp.get("/students/<int:profile_id>")
 @login_required
 @roles_required("counsellor")
+@membership_required("counsellor")
 def student_detail(profile_id: int):
     counsellor = _current_counsellor()
     profile = _assigned_student(counsellor, profile_id)
@@ -156,6 +183,7 @@ def student_detail(profile_id: int):
 @bp.post("/students/<int:profile_id>/notes")
 @login_required
 @roles_required("counsellor")
+@membership_required("counsellor")
 def add_note(profile_id: int):
     counsellor = _current_counsellor()
     profile = _assigned_student(counsellor, profile_id)
@@ -187,6 +215,7 @@ def add_note(profile_id: int):
 @bp.patch("/notes/<int:note_id>")
 @login_required
 @roles_required("counsellor")
+@membership_required("counsellor")
 def update_note(note_id: int):
     counsellor = _current_counsellor()
     note = _owned_note(counsellor, note_id)
@@ -220,6 +249,7 @@ def update_note(note_id: int):
 @bp.delete("/notes/<int:note_id>")
 @login_required
 @roles_required("counsellor")
+@membership_required("counsellor")
 def delete_note(note_id: int):
     counsellor = _current_counsellor()
     note = _owned_note(counsellor, note_id)
@@ -252,6 +282,7 @@ def _owned_roadmap(counsellor, roadmap_id: int) -> LearningRoadmap:
 @bp.patch("/roadmaps/<int:roadmap_id>")
 @login_required
 @roles_required("counsellor")
+@membership_required("counsellor")
 def review_roadmap(roadmap_id: int):
     counsellor = _current_counsellor()
     roadmap = _owned_roadmap(counsellor, roadmap_id)
@@ -270,6 +301,7 @@ def review_roadmap(roadmap_id: int):
 @bp.patch("/roadmaps/<int:roadmap_id>/tasks/<int:task_id>")
 @login_required
 @roles_required("counsellor")
+@membership_required("counsellor")
 def review_task(roadmap_id: int, task_id: int):
     counsellor = _current_counsellor()
     roadmap = _owned_roadmap(counsellor, roadmap_id)

@@ -11,6 +11,7 @@ from .recommendations import bp as recommendations_bp
 from .roadmaps import bp as roadmaps_bp
 from .skill_gap import bp as skill_gap_bp
 from .student import bp as student_bp
+from .tenants import bp as tenants_bp
 
 
 def register_blueprints(app) -> None:
@@ -21,6 +22,7 @@ def register_blueprints(app) -> None:
     api.register_blueprint(admin_bp)
     api.register_blueprint(counsellor_bp)
     api.register_blueprint(student_bp)
+    api.register_blueprint(tenants_bp)
     api.register_blueprint(careers_bp)
     api.register_blueprint(recommendations_bp)
     api.register_blueprint(skill_gap_bp)

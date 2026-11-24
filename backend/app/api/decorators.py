@@ -33,6 +33,39 @@ def roles_required(*allowed_roles: str):
     return decorator
 
 
+def membership_required(*roles: str):
+    """Require an active institution membership with an allowed membership role."""
+
+    def decorator(view):
+        @wraps(view)
+        def wrapped(*args, **kwargs):
+            if not current_user.is_authenticated:
+                raise ApiError("Authentication is required.", 401, "unauthorized")
+            from app.services.tenant_service import require_membership
+
+            require_membership(*roles)
+            return view(*args, **kwargs)
+
+        return wrapped
+
+    return decorator
+
+
+def tenant_required(view):
+    """Require a validated active institution for tenant-scoped endpoints."""
+
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not current_user.is_authenticated:
+            raise ApiError("Authentication is required.", 401, "unauthorized")
+        from app.services.tenant_service import require_tenant
+
+        require_tenant()
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
 def verified_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):

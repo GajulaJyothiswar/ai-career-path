@@ -197,6 +197,12 @@ class StudentCounsellorAssignment(TimestampMixin, db.Model):
     assigned_by_user_id = db.Column(
         db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    institution_id = db.Column(
+        db.Integer,
+        db.ForeignKey("institutions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     is_active = db.Column(db.Boolean, nullable=False, default=True)
 
     __table_args__ = (

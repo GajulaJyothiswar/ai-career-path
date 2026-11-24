@@ -7,7 +7,7 @@ import pytest
 from app.extensions import db
 from app.models import GuidanceNote, User
 from app.seeds.seed_careers import seed_careers
-from app.tests.test_privileged import create_privileged, create_student, login
+from app.tests.test_privileged import create_privileged, create_student, login, setup_institution
 
 PASSWORD = "StrongPass1!"
 
@@ -23,6 +23,12 @@ def counsellor_client(seeded_client, app):
     create_privileged(app, "admin", "admin@example.com")
     create_privileged(app, "counsellor", "ravi@example.com")
     student_profile_id = create_student(seeded_client, app)
+    setup_institution(
+        app,
+        "admin@example.com",
+        counsellor_emails=["ravi@example.com"],
+        student_emails=["student@example.com"],
+    )
 
     seeded_client.post("/api/auth/logout")
     login(seeded_client, "admin@example.com")
@@ -140,6 +146,12 @@ def test_another_counsellor_cannot_update_or_delete_note(seeded_client, app):
     create_privileged(app, "counsellor", "owner@example.com")
     create_privileged(app, "counsellor", "other@example.com")
     profile_id = create_student(seeded_client, app)
+    setup_institution(
+        app,
+        "admin@example.com",
+        counsellor_emails=["owner@example.com", "other@example.com"],
+        student_emails=["student@example.com"],
+    )
     owner_id = User.query.filter_by(email="owner@example.com").one().counsellor_profile.id
 
     seeded_client.post("/api/auth/logout")

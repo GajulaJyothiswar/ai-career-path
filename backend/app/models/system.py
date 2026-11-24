@@ -55,6 +55,12 @@ class ActivityLog(TimestampMixin, db.Model):
     user_id = db.Column(
         db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    institution_id = db.Column(
+        db.Integer,
+        db.ForeignKey("institutions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     action = db.Column(db.String(120), nullable=False, index=True)
     details = db.Column(db.JSON, nullable=True)
     ip_address = db.Column(db.String(64), nullable=True)

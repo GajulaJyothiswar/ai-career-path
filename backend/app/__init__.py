@@ -94,6 +94,12 @@ def create_app(config_name: str | None = None) -> Flask:
             )
 
     @app.before_request
+    def validate_active_institution():
+        from .services.tenant_context import validate_request_tenant
+
+        validate_request_tenant()
+
+    @app.before_request
     def enforce_csrf():
         csrf_protect()
 

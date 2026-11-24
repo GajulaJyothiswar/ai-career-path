@@ -24,6 +24,8 @@ from app import create_app  # noqa: E402
 from app.extensions import db  # noqa: E402
 from app.models import (  # noqa: E402
     Career,
+    Institution,
+    InstitutionMembership,
     LearningRoadmap,
     Recommendation,
     StudentFeedback,
@@ -148,6 +150,42 @@ def main() -> None:
     with app.app_context():
         probe = db.session.execute(sa.text("SELECT 1")).scalar()
         check(checks, "postgresql: SELECT 1", probe == 1)
+
+        # Phase 3 requires an active institution membership for privileged
+        # student-data endpoints. The temporary accounts and migrated student
+        # are joined to one staging school for this workflow run.
+        institution = Institution.query.filter_by(code="staging-verify-school").first()
+        if institution is None:
+            institution = Institution(
+                name="Staging Verify School",
+                code="staging-verify-school",
+                is_active=True,
+            )
+            db.session.add(institution)
+            db.session.flush()
+        for account_email, membership_role in (
+            (admin_email, "institution_admin"),
+            (counsellor_email, "counsellor"),
+            (student_email, "student"),
+        ):
+            account = User.query.filter_by(email=account_email).first()
+            if account is None:
+                continue
+            existing = InstitutionMembership.query.filter_by(
+                user_id=account.id,
+                institution_id=institution.id,
+                membership_role=membership_role,
+            ).first()
+            if existing is None:
+                db.session.add(
+                    InstitutionMembership(
+                        user_id=account.id,
+                        institution_id=institution.id,
+                        membership_role=membership_role,
+                        status="active",
+                    )
+                )
+        db.session.commit()
 
         migrated_user = User.query.filter_by(email=student_email).first()
         student_user_id = migrated_user.id if migrated_user else None

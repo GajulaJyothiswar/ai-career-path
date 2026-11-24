@@ -8,7 +8,14 @@ import pytest
 from flask.testing import FlaskClient
 
 from app.extensions import db
-from app.models import CounsellorProfile, PasswordResetToken, StudentProfile, User
+from app.models import (
+    CounsellorProfile,
+    Institution,
+    InstitutionMembership,
+    PasswordResetToken,
+    StudentProfile,
+    User,
+)
 from app.services.auth_service import token_digest, utcnow
 
 PASSWORD = "StrongPass1!"
@@ -48,6 +55,20 @@ def create_user(email: str, role: str, **extra) -> User:
     user.set_password(PASSWORD)
     if role == "counsellor":
         user.counsellor_profile = CounsellorProfile(is_active=True)
+        institution = Institution.query.filter_by(code="security-school").first()
+        if institution is None:
+            institution = Institution(
+                name="Security School", code="security-school", is_active=True
+            )
+            db.session.add(institution)
+            db.session.flush()
+        user.institution_memberships.append(
+            InstitutionMembership(
+                institution_id=institution.id,
+                membership_role="counsellor",
+                status="active",
+            )
+        )
     if role == "student":
         user.student_profile = StudentProfile(user=user)
     db.session.add(user)

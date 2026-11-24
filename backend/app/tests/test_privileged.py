@@ -6,7 +6,15 @@ import pytest
 from flask.testing import FlaskClient
 
 from app.extensions import db
-from app.models import Career, GuidanceNote, StudentCounsellorAssignment, StudentProfile, User
+from app.models import (
+    Career,
+    GuidanceNote,
+    Institution,
+    InstitutionMembership,
+    StudentCounsellorAssignment,
+    StudentProfile,
+    User,
+)
 from app.seeds.seed_careers import seed_careers
 
 PASSWORD = "StrongPass1!"
@@ -35,6 +43,41 @@ def create_privileged(app, role: str, email: str):
     db.session.add(user)
     db.session.commit()
     return user.id
+
+
+def setup_institution(app, admin_email: str, counsellor_emails=(), student_emails=()):
+    """Create one demo institution with active memberships for RBAC tests."""
+    institution = Institution.query.filter_by(code="demo-school").first()
+    if institution is None:
+        institution = Institution(
+            name="Demo School", code="demo-school", institution_type="school", is_active=True
+        )
+        db.session.add(institution)
+        db.session.flush()
+
+    memberships = [
+        (admin_email, "institution_admin"),
+        *[(email, "counsellor") for email in counsellor_emails],
+        *[(email, "student") for email in student_emails],
+    ]
+    for email, role in memberships:
+        user = User.query.filter_by(email=email).first()
+        if user is None:
+            continue
+        existing = InstitutionMembership.query.filter_by(
+            user_id=user.id, institution_id=institution.id, membership_role=role
+        ).first()
+        if existing is None:
+            db.session.add(
+                InstitutionMembership(
+                    user_id=user.id,
+                    institution_id=institution.id,
+                    membership_role=role,
+                    status="active",
+                )
+            )
+    db.session.commit()
+    return institution
 
 
 def login(client, email: str):
@@ -90,6 +133,7 @@ def test_student_cannot_use_privileged_endpoints(seeded_client, app):
 
 def test_admin_overview_counsellor_creation_and_catalogue_update(seeded_client, app):
     create_privileged(app, "admin", "admin@example.com")
+    setup_institution(app, "admin@example.com")
     login(seeded_client, "admin@example.com")
 
     overview = seeded_client.get("/api/admin/overview")
@@ -169,6 +213,12 @@ def test_admin_assigns_and_counsellor_guides_student(seeded_client, app):
     admin_id = create_privileged(app, "admin", "admin@example.com")
     create_privileged(app, "counsellor", "ravi@example.com")
     student_profile_id = create_student(seeded_client, app)
+    setup_institution(
+        app,
+        "admin@example.com",
+        counsellor_emails=["ravi@example.com"],
+        student_emails=["student@example.com"],
+    )
     roadmap_id = seeded_client.post(
         "/api/roadmaps/generate", json={"slug": "software-developer"}
     ).get_json()["roadmap"]["id"]
@@ -249,6 +299,7 @@ def test_admin_assigns_and_counsellor_guides_student(seeded_client, app):
 def test_admin_status_change_invalidates_existing_sessions(seeded_client, app):
     create_privileged(app, "admin", "admin@example.com")
     create_student(seeded_client, app)
+    setup_institution(app, "admin@example.com", student_emails=["student@example.com"])
     student = User.query.filter_by(email="student@example.com").one()
 
     # A second browser keeps its own signed session cookie.
@@ -278,6 +329,12 @@ def test_revoked_assignment_blocks_existing_note_edits(seeded_client, app):
     create_privileged(app, "admin", "admin@example.com")
     create_privileged(app, "counsellor", "ravi@example.com")
     profile_id = create_student(seeded_client, app)
+    setup_institution(
+        app,
+        "admin@example.com",
+        counsellor_emails=["ravi@example.com"],
+        student_emails=["student@example.com"],
+    )
     counsellor_id = User.query.filter_by(email="ravi@example.com").one().counsellor_profile.id
 
     seeded_client.post("/api/auth/logout")

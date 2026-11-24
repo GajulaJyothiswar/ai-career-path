@@ -7,6 +7,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from flask import current_app
+from sqlalchemy import text
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from app.extensions import db
@@ -36,6 +37,38 @@ def verify_secret(hash_value: str, candidate: str) -> bool:
         return check_password_hash(hash_value, candidate)
     except (ValueError, TypeError):
         return False
+
+
+def bind_auth_context(user_id: int) -> None:
+    """Bind a known user id to the current PostgreSQL transaction."""
+    if db.session.get_bind().dialect.name != "postgresql":
+        return
+    db.session.execute(
+        text("SELECT set_config('app.current_user_id', :value, true)"),
+        {"value": str(user_id)},
+    )
+    db.session.execute(text("SELECT set_config('app.is_authenticated', 'true', true)"))
+
+
+def find_user_by_email(email: str):
+    """Find a user without allowing unauthenticated RLS clients to scan users.
+
+    PostgreSQL uses an id-only SECURITY DEFINER lookup, then binds that id as the
+    transaction's current user so the normal RLS-protected ORM query can load
+    the record. SQLite keeps the original direct lookup for unit tests.
+    """
+    from app.models import User
+
+    if db.session.get_bind().dialect.name != "postgresql":
+        return User.query.filter_by(email=email).first()
+
+    user_id = db.session.execute(
+        text("SELECT app_find_user_by_email(:email)"), {"email": email}
+    ).scalar()
+    if user_id is None:
+        return None
+    bind_auth_context(int(user_id))
+    return db.session.get(User, int(user_id))
 
 
 def token_digest(token: str) -> str:
@@ -156,14 +189,27 @@ def find_valid_reset_token(token: str) -> PasswordResetToken:
     return record
 
 
-def log_activity(user_id: int | None, action: str, details: dict | None = None) -> None:
-    from flask import request
+def log_activity(
+    user_id: int | None,
+    action: str,
+    details: dict | None = None,
+    institution_id: int | None = None,
+) -> None:
+    from flask import has_request_context, request, session
+
+    if institution_id is None:
+        raw = session.get("active_institution_id")
+        try:
+            institution_id = int(raw) if raw is not None else None
+        except (TypeError, ValueError):
+            institution_id = None
 
     entry = ActivityLog(
         user_id=user_id,
+        institution_id=institution_id,
         action=action,
         details=details or {},
-        ip_address=request.remote_addr if request else None,
+        ip_address=request.remote_addr if has_request_context() else None,
     )
     db.session.add(entry)
     db.session.commit()

@@ -15,6 +15,7 @@ from app.models import (
     CounsellorProfile,
     Course,
     EducationPathway,
+    InstitutionMembership,
     LearningResource,
     Recommendation,
     Skill,
@@ -24,7 +25,12 @@ from app.models import (
     User,
 )
 from app.services import catalogue_service
-from app.services.auth_service import log_activity
+from app.services.auth_service import find_user_by_email, log_activity
+from app.services.tenant_service import (
+    current_membership,
+    require_student_access,
+    require_tenant,
+)
 from app.utils.errors import ApiError
 from app.utils.validators import (
     as_bool,
@@ -33,9 +39,18 @@ from app.utils.validators import (
     require_fields,
     validate_password,
 )
-from .decorators import roles_required
+from .decorators import membership_required, roles_required
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
+
+
+def _has_active_membership(user_id: int, role: str, institution_id: int) -> bool:
+    return any(
+        item.institution_id == institution_id and item.membership_role == role
+        for item in InstitutionMembership.query.filter_by(
+            user_id=user_id, status="active"
+        )
+    )
 
 
 def _page_args() -> tuple[int, int]:
@@ -89,15 +104,34 @@ def overview():
         "skill_gap_reports": SkillGapReport.query.count(),
         "pending_accounts": User.query.filter_by(is_email_verified=False).count(),
     }
-    recent = ActivityLog.query.order_by(ActivityLog.created_at.desc()).limit(10).all()
+    recent_query = ActivityLog.query
+    membership = current_membership()
+    if membership:
+        recent_query = recent_query.filter_by(institution_id=membership.institution_id)
+    else:
+        # A platform admin without an institution membership sees only their own
+        # audit trail, never other users' activity details.
+        recent_query = recent_query.filter_by(user_id=current_user.id)
+    recent = recent_query.order_by(ActivityLog.created_at.desc()).limit(10).all()
     return jsonify({"overview": counts, "recent_activity": [item.to_dict() for item in recent], "model": model_status()})
 
 
 @bp.get("/students")
 @login_required
 @roles_required("admin")
+@membership_required("institution_admin")
 def list_students():
-    query = User.query.filter_by(role="student")
+    institution_id = require_tenant()
+    query = (
+        User.query.join(InstitutionMembership, InstitutionMembership.user_id == User.id)
+        .filter(
+            User.role == "student",
+            InstitutionMembership.institution_id == institution_id,
+            InstitutionMembership.membership_role == "student",
+            InstitutionMembership.status == "active",
+            User.consent_data_collection.is_(True),
+        )
+    )
     search = request.args.get("q")
     if search:
         query = query.filter(
@@ -118,8 +152,9 @@ def list_students():
 @bp.get("/students/<int:profile_id>")
 @login_required
 @roles_required("admin")
+@membership_required("institution_admin")
 def student_detail(profile_id: int):
-    profile = db.session.get(StudentProfile, profile_id)
+    profile = require_student_access(profile_id)
     if profile is None:
         raise ApiError("Student profile not found.", 404, "not_found")
     return jsonify(
@@ -136,9 +171,16 @@ def student_detail(profile_id: int):
 @bp.patch("/users/<int:user_id>/status")
 @login_required
 @roles_required("admin")
+@membership_required("institution_admin")
 def set_user_status(user_id: int):
+    institution_id = require_tenant()
     user = db.session.get(User, user_id)
-    if user is None:
+    if user is None or not any(
+        item.institution_id == institution_id
+        for item in InstitutionMembership.query.filter_by(
+            user_id=user_id, status="active"
+        )
+    ):
         raise ApiError("User not found.", 404, "not_found")
     if user.id == current_user.id:
         raise ApiError("You cannot change your own account status.", 400, "validation_error")
@@ -165,8 +207,20 @@ def set_user_status(user_id: int):
 @bp.get("/counsellors")
 @login_required
 @roles_required("admin")
+@membership_required("institution_admin")
 def list_counsellors():
-    users = User.query.filter_by(role="counsellor").order_by(User.full_name).all()
+    institution_id = require_tenant()
+    users = (
+        User.query.join(InstitutionMembership, InstitutionMembership.user_id == User.id)
+        .filter(
+            User.role == "counsellor",
+            InstitutionMembership.institution_id == institution_id,
+            InstitutionMembership.membership_role == "counsellor",
+            InstitutionMembership.status == "active",
+        )
+        .order_by(User.full_name)
+        .all()
+    )
     return jsonify(
         {
             "counsellors": [
@@ -186,6 +240,7 @@ def list_counsellors():
 @bp.post("/counsellors")
 @login_required
 @roles_required("admin")
+@membership_required("institution_admin")
 def create_counsellor():
     payload = request.get_json(silent=True) or {}
     require_fields(payload, "full_name", "email", "password", "confirm_password")
@@ -197,7 +252,7 @@ def create_counsellor():
     email = normalise_email(payload["email"])
     if not is_valid_email(email):
         raise ApiError("Enter a valid email address.", 400, "validation_error")
-    if User.query.filter_by(email=email).first():
+    if find_user_by_email(email):
         raise ApiError("An account with this email already exists.", 409, "email_exists")
 
     user = User(
@@ -217,6 +272,15 @@ def create_counsellor():
         is_active=True,
     )
     db.session.add(user)
+    db.session.flush()
+    db.session.add(
+        InstitutionMembership(
+            user_id=user.id,
+            institution_id=require_tenant(),
+            membership_role="counsellor",
+            status="active",
+        )
+    )
     log_activity(current_user.id, "counsellor_created", {"email": email})
     db.session.commit()
     return jsonify({"message": "Counsellor account created.", "counsellor": user.to_dict()}), 201
@@ -225,7 +289,9 @@ def create_counsellor():
 @bp.post("/assignments")
 @login_required
 @roles_required("admin")
+@membership_required("institution_admin")
 def assign_counsellor():
+    institution_id = require_tenant()
     payload = request.get_json(silent=True) or {}
     require_fields(payload, "student_profile_id", "counsellor_profile_id")
     try:
@@ -238,8 +304,14 @@ def assign_counsellor():
     counsellor = db.session.get(CounsellorProfile, counsellor_id)
     if student is None or counsellor is None:
         raise ApiError("Student or counsellor not found.", 404, "not_found")
+    if not _has_active_membership(student.user_id, "student", institution_id):
+        raise ApiError("Student is not an active member of this institution.", 404, "not_found")
+    if not _has_active_membership(counsellor.user_id, "counsellor", institution_id):
+        raise ApiError("Counsellor is not an active member of this institution.", 404, "not_found")
     existing = StudentCounsellorAssignment.query.filter_by(
-        student_profile_id=student_id, counsellor_profile_id=counsellor_id
+        student_profile_id=student_id,
+        counsellor_profile_id=counsellor_id,
+        institution_id=institution_id,
     ).first()
     if existing:
         existing.is_active = as_bool(payload.get("is_active"), True)
@@ -249,6 +321,7 @@ def assign_counsellor():
             student_profile_id=student_id,
             counsellor_profile_id=counsellor_id,
             assigned_by_user_id=current_user.id,
+            institution_id=institution_id,
             is_active=True,
         )
         db.session.add(assignment)
@@ -260,9 +333,10 @@ def assign_counsellor():
 @bp.delete("/assignments/<int:assignment_id>")
 @login_required
 @roles_required("admin")
+@membership_required("institution_admin")
 def remove_assignment(assignment_id: int):
     assignment = db.session.get(StudentCounsellorAssignment, assignment_id)
-    if assignment is None:
+    if assignment is None or assignment.institution_id != require_tenant():
         raise ApiError("Assignment not found.", 404, "not_found")
     db.session.delete(assignment)
     log_activity(current_user.id, "counsellor_unassigned", {"assignment_id": assignment_id})
@@ -491,9 +565,12 @@ def delete_resource(item_id: int):
 @bp.get("/activity")
 @login_required
 @roles_required("admin")
+@membership_required("institution_admin")
 def activity_log():
     page, per_page = _page_args()
-    pagination = ActivityLog.query.order_by(ActivityLog.created_at.desc()).paginate(
+    pagination = ActivityLog.query.filter_by(institution_id=require_tenant()).order_by(
+        ActivityLog.created_at.desc()
+    ).paginate(
         page=page, per_page=per_page, error_out=False
     )
     return jsonify(

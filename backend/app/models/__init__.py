@@ -23,6 +23,12 @@ from .career import (
     LearningResource,
     Skill,
 )
+from .institution import (
+    VALID_MEMBERSHIP_ROLES,
+    VALID_MEMBERSHIP_STATUSES,
+    Institution,
+    InstitutionMembership,
+)
 from .learning import GuidanceNote, LearningRoadmap, RoadmapTask
 from .profile import (
     CounsellorProfile,
@@ -47,6 +53,8 @@ __all__ = [
     "EducationPathway",
     "EmailVerificationOTP",
     "GuidanceNote",
+    "Institution",
+    "InstitutionMembership",
     "Interest",
     "LearningResource",
     "LearningRoadmap",
@@ -63,6 +71,8 @@ __all__ = [
     "Strength",
     "TimestampMixin",
     "User",
+    "VALID_MEMBERSHIP_ROLES",
+    "VALID_MEMBERSHIP_STATUSES",
     "VALID_ROLES",
     "career_interests",
     "career_strengths",

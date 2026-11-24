@@ -9,7 +9,9 @@ from app.extensions import db
 from app.models import StudentProfile, User
 from app.services.auth_service import (
     create_otp,
+    bind_auth_context,
     create_password_reset_token,
+    find_user_by_email,
     find_valid_reset_token,
     invalidate_reset_tokens,
     log_activity,
@@ -48,8 +50,14 @@ def dashboard_path(role: str) -> str:
 
 
 def user_payload(user: User) -> dict:
+    from app.services.tenant_service import active_memberships, current_membership
+
     payload = user.to_dict()
     payload["dashboard"] = dashboard_path(user.role)
+    payload["memberships"] = [item.to_dict() for item in active_memberships(user.id)]
+    membership = current_membership() if current_user.is_authenticated and current_user.id == user.id else None
+    payload["active_institution_id"] = membership.institution_id if membership else None
+    payload["active_membership_role"] = membership.membership_role if membership else None
     if user.student_profile:
         payload["profile_completion"] = user.student_profile.completion_percent()
         payload["onboarding_completed"] = user.student_profile.onboarding_completed
@@ -91,7 +99,7 @@ def register():
             "consent_required",
         )
 
-    if User.query.filter_by(email=email).first():
+    if find_user_by_email(email):
         raise ApiError("An account with this email already exists.", 409, "email_exists")
 
     user = User(
@@ -129,7 +137,7 @@ def verify_email():
     email = validated_email(data["email"])
     enforce_named_limit("verify_email_ip", client_ip())
     enforce_named_limit("verify_email_email", email)
-    user = User.query.filter_by(email=email).first()
+    user = find_user_by_email(email)
     if user is None:
         raise ApiError("Invalid email or verification code.", 400, "invalid_otp")
     if user.is_email_verified:
@@ -150,7 +158,7 @@ def resend_otp():
     email = validated_email(data["email"])
     enforce_named_limit("resend_otp_ip", client_ip())
     enforce_named_limit("resend_otp_email", email)
-    user = User.query.filter_by(email=email).first()
+    user = find_user_by_email(email)
 
     # Generic response for unknown emails avoids account enumeration.
     if user is None or user.is_email_verified:
@@ -184,7 +192,7 @@ def login():
     email = validated_email(data["email"])
     enforce_named_limit("login_email", email)
     enforce_named_limit("login_ip", client_ip())
-    user = User.query.filter_by(email=email).first()
+    user = find_user_by_email(email)
     if user is None or not user.check_password(data["password"]):
         raise ApiError("Invalid email or password.", 401, "invalid_credentials")
     if not user.is_active:
@@ -193,6 +201,9 @@ def login():
         raise ApiError("Please verify your email before logging in.", 403, "email_not_verified")
 
     login_user(user, remember=as_bool(data.get("remember"), False))
+    from app.services.tenant_service import auto_select_for_user
+
+    auto_select_for_user(user)
     # A fresh login always binds the session to the user's current version and
     # rotates the CSRF token so a pre-login token cannot survive authentication.
     session["_session_version"] = user.session_version
@@ -226,7 +237,7 @@ def forgot_password():
     email = validated_email(data["email"])
     enforce_named_limit("forgot_password_ip", client_ip())
     enforce_named_limit("forgot_password_email", email)
-    user = User.query.filter_by(email=email).first()
+    user = find_user_by_email(email)
 
     response = {
         "message": "If an account exists, password reset instructions have been sent."
@@ -266,6 +277,7 @@ def reset_password():
         raise ApiError(message, 400, "weak_password")
 
     record = find_valid_reset_token(data["token"])
+    bind_auth_context(record.user_id)
     user = db.session.get(User, record.user_id)
     if user is None or not user.is_active:
         raise ApiError("Invalid or expired reset token.", 400, "invalid_token")
