@@ -3,7 +3,7 @@
 **Project:** AI-Based Career Guidance and Skill Gap Analysis Platform  
 **Starting branch:** `phase/2-postgresql-migration`  
 **Starting commit:** `3b29ed3`  
-**Working branch:** `phase/3-multi-tenant-isolation`  
+**Working branch:** `phase/4-school-onboarding`
 **Database for all validation:** PostgreSQL `pathfinder_staging` only  
 **Production cutover:** Forbidden without explicit approval  
 **Public deployment:** Forbidden without explicit approval  
@@ -83,44 +83,45 @@
 ## Phase 4 — School onboarding and institution management
 
 ### Institution registration and verification
-- [ ] Inspect school-related frontend/API surfaces.
-- [ ] Define institution registration payload and validation.
-- [ ] Add institution registration workflow.
-- [ ] Add verification status and reviewer workflow.
-- [ ] Prevent access by unverified institutions.
-- [ ] Test institution registration and verification.
+- [x] Inspect school-related frontend/API surfaces.
+- [x] Define institution registration payload and validation.
+- [x] Add institution registration workflow (global-admin only, starts `pending`).
+- [x] Add verification status and reviewer workflow with audit logging.
+- [x] Prevent unverified, rejected, suspended or inactive institutions from being selected or used.
+- [x] Test institution registration and verification.
 
 ### Institution administrator dashboard
-- [ ] Add institution profile view.
-- [ ] Add student membership management.
-- [ ] Add counsellor membership management.
-- [ ] Add invitation creation/list/revocation.
-- [ ] Add assignment management.
-- [ ] Add institution-level progress summary.
-- [ ] Add relevant activity view.
-- [ ] Enforce institution isolation on every endpoint.
+- [x] Add institution profile view.
+- [x] Add student membership and consent visibility.
+- [x] Add counsellor membership activation/deactivation.
+- [x] Add invitation creation/list/revocation.
+- [x] Scope existing assignment management through consent checks.
+- [x] Add institution-level progress summary.
+- [x] Add relevant activity view.
+- [x] Enforce institution isolation on every endpoint.
 
 ### Invitations and onboarding
-- [ ] Add single-use expiring invitation codes/links.
-- [ ] Support new student registration through invitation.
-- [ ] Support existing individual student joining a school without duplicate account.
-- [ ] Support counsellor invitations.
-- [ ] Test all invitation paths and expiry/revocation.
+- [x] Add single-use expiring invitation codes/links (hashed at rest, email-bound).
+- [x] Support new student registration through invitation.
+- [x] Support existing individual student joining a school without duplicate account.
+- [x] Support counsellor invitations; school admins only through explicit global-admin grant.
+- [x] Test invitation reuse, wrong email and forbidden admin role.
 
 ### Consent and privacy
-- [ ] Add student-school participation consent.
-- [ ] Add counsellor-access consent/authorization.
-- [ ] Add guardian-consent workflow hooks where legally required.
-- [ ] Add access/correction/withdrawal/deletion request workflows.
-- [ ] Avoid unlimited access from school membership alone.
+- [x] Add student-school participation consent.
+- [x] Add counsellor-access consent/authorization.
+- [x] Add guardian-consent workflow fields and gating.
+- [x] Add access/correction/withdrawal/deletion request workflows.
+- [x] Avoid unlimited access from school membership alone.
+- [x] Revoke school staff access and assignments on consent withdrawal.
 
 ### Tests and evidence
-- [ ] Backend workflow tests.
-- [ ] Frontend dashboard tests.
-- [ ] Production build.
-- [ ] Staging verification.
-- [ ] Cross-school and authorization security tests.
-- [ ] Commit Phase 4 and produce report.
+- [x] Backend workflow tests.
+- [x] Frontend dashboard tests.
+- [x] Production build.
+- [x] Staging verification.
+- [x] Cross-school and authorization security tests.
+- [x] Commit Phase 4 and produce report.
 
 ---
 

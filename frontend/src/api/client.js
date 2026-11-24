@@ -9,9 +9,10 @@ const api = axios.create({
 const CSRF_HEADER = 'X-CSRF-Token'
 const SAFE_METHODS = new Set(['get', 'head', 'options', 'trace'])
 
-// Public auth calls cannot depend on an existing login session and are
-// protected by rate limiting instead. Listing them here also prevents an
-// accidental replay of a failed public request during CSRF recovery.
+// These auth calls are exempt from CSRF on the server because they cannot
+// depend on an existing login session; rate limiting and validation protect
+// them instead. Invitation mutations are deliberately not listed: an existing
+// user may be logged in, so a stale CSRF token must still be refreshable.
 const PUBLIC_MUTATIONS = new Set([
   '/auth/csrf',
   '/auth/register',
@@ -19,6 +20,7 @@ const PUBLIC_MUTATIONS = new Set([
   '/auth/resend-otp',
   '/auth/login',
   '/auth/forgot-password',
+  '/auth/verify-reset-token',
   '/auth/reset-password',
 ])
 
@@ -28,6 +30,10 @@ let csrfRequest = null
 function requestPath(config) {
   const url = config?.url || ''
   return url.split('?')[0].replace(/^\/api/, '')
+}
+
+function isPublicMutation(path) {
+  return PUBLIC_MUTATIONS.has(path)
 }
 
 function getHeader(headers, name) {
@@ -89,7 +95,7 @@ api.interceptors.response.use(
       config &&
       !SAFE_METHODS.has(method) &&
       !config._csrfRetried &&
-      !PUBLIC_MUTATIONS.has(requestPath(config))
+      !isPublicMutation(requestPath(config))
     ) {
       config._csrfRetried = true
       clearCsrfToken()

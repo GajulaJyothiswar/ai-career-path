@@ -96,6 +96,27 @@ describe('CSRF-aware API client', () => {
     expect(mockApi.request).not.toHaveBeenCalled()
   })
 
+  it('refreshes the token for invitation mutations on csrf_failed', async () => {
+    mockApi.get.mockResolvedValue({ data: { csrfToken: 'fresh-token' } })
+    mockApi.request.mockResolvedValue({ data: { ok: true } })
+    const responseInterceptor = responseHandlers.at(-1)
+    const config = {
+      method: 'post',
+      url: '/invitations/PF-S-ABC123/accept',
+      headers: { 'X-CSRF-Token': 'stale-token' },
+    }
+    const error = {
+      config,
+      response: { data: { error: { code: 'csrf_failed', message: 'CSRF failed' } } },
+    }
+
+    const result = await responseInterceptor(error)
+
+    expect(result).toEqual({ data: { ok: true } })
+    expect(config.headers['X-CSRF-Token']).toBe('fresh-token')
+    expect(mockApi.request).toHaveBeenCalledTimes(1)
+  })
+
   it('clears the token and notifies the app when a session is invalidated', async () => {
     const listener = vi.fn()
     window.addEventListener('auth:session-invalidated', listener)

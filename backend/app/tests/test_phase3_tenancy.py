@@ -14,8 +14,10 @@ from app.models import (
     Recommendation,
     StudentCounsellorAssignment,
     StudentProfile,
+    StudentSchoolConsent,
     User,
 )
+from app.models.base import utcnow
 
 PASSWORD = "StrongPass1!"
 
@@ -56,6 +58,24 @@ def add_membership(user_id: int, institution_id: int, role: str) -> InstitutionM
     db.session.add(membership)
     db.session.flush()
     return membership
+
+
+def add_consent(
+    user_id: int, institution_id: int, *, counsellor_access: bool = True
+) -> StudentSchoolConsent:
+    record = StudentSchoolConsent(
+        user_id=user_id,
+        institution_id=institution_id,
+        school_participation=True,
+        data_sharing=True,
+        counsellor_access=counsellor_access,
+        guardian_required=False,
+        guardian_consent=False,
+        granted_at=utcnow(),
+    )
+    db.session.add(record)
+    db.session.flush()
+    return record
 
 
 def login(client, email: str):
@@ -215,6 +235,8 @@ def test_transfer_preserves_owned_data_and_revokes_former_school(client):
     add_membership(admin.id, new_school.id, "institution_admin")
     add_membership(counsellor.id, old_school.id, "counsellor")
     old_membership = add_membership(student.id, old_school.id, "student")
+    add_consent(student.id, old_school.id)
+    add_consent(student.id, new_school.id)
     assignment = StudentCounsellorAssignment(
         student_profile_id=student.student_profile.id,
         counsellor_profile_id=counsellor.counsellor_profile.id,

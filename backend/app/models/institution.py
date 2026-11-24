@@ -10,6 +10,7 @@ from .base import TimestampMixin, utcnow
 
 VALID_MEMBERSHIP_ROLES = ("student", "counsellor", "institution_admin")
 VALID_MEMBERSHIP_STATUSES = ("active", "inactive")
+VALID_VERIFICATION_STATUSES = ("pending", "verified", "rejected", "suspended")
 
 
 class Institution(TimestampMixin, db.Model):
@@ -20,6 +21,23 @@ class Institution(TimestampMixin, db.Model):
     code = db.Column(db.String(50), nullable=False, unique=True, index=True)
     institution_type = db.Column(db.String(50), nullable=False, default="school", index=True)
     is_active = db.Column(db.Boolean, nullable=False, default=True)
+    verification_status = db.Column(
+        db.String(20), nullable=False, default="verified", index=True
+    )
+    verification_notes = db.Column(db.Text, nullable=True)
+    verified_by_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    verified_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    registered_by_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    contact_email = db.Column(db.String(255), nullable=True)
+    contact_phone = db.Column(db.String(50), nullable=True)
+    address = db.Column(db.Text, nullable=True)
+    website = db.Column(db.String(500), nullable=True)
+    state = db.Column(db.String(120), nullable=True, index=True)
+    district = db.Column(db.String(120), nullable=True)
 
     memberships = db.relationship(
         "InstitutionMembership",
@@ -29,6 +47,17 @@ class Institution(TimestampMixin, db.Model):
         lazy="selectin",
     )
 
+    __table_args__ = (
+        db.CheckConstraint(
+            "verification_status IN ('pending', 'verified', 'rejected', 'suspended')",
+            name="ck_institution_verification_status",
+        ),
+    )
+
+    @property
+    def is_verified(self) -> bool:
+        return self.is_active and self.verification_status == "verified"
+
     def to_dict(self) -> dict:
         return {
             "id": self.id,
@@ -36,6 +65,16 @@ class Institution(TimestampMixin, db.Model):
             "code": self.code,
             "institution_type": self.institution_type,
             "is_active": self.is_active,
+            "verification_status": self.verification_status,
+            "verification_notes": self.verification_notes,
+            "verified_at": self.verified_at.isoformat() if self.verified_at else None,
+            "contact_email": self.contact_email,
+            "contact_phone": self.contact_phone,
+            "address": self.address,
+            "website": self.website,
+            "state": self.state,
+            "district": self.district,
+            "is_usable": self.is_verified,
         }
 
 

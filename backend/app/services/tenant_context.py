@@ -18,6 +18,7 @@ def _settings(user_id, institution_id, authenticated=None) -> dict[str, str]:
         "app.current_user_id": str(user_id) if user_id is not None else "",
         "app.current_tenant_id": str(institution_id) if institution_id is not None else "",
         "app.is_authenticated": "true" if authenticated else "false",
+        "app.current_invitation_id": "",
     }
 
 
@@ -67,15 +68,25 @@ def validate_request_tenant() -> None:
     if not has_request_context():
         return
 
-    from app.models import InstitutionMembership
+    from app.models import Institution, InstitutionMembership
 
     if not current_user.is_authenticated:
         session.pop("active_institution_id", None)
         return
 
+    usable_ids = {
+        item.id
+        for item in Institution.query.filter(
+            Institution.is_active.is_(True),
+            Institution.verification_status == "verified",
+        ).all()
+    }
     memberships = InstitutionMembership.query.filter_by(
         user_id=current_user.id, status="active"
     ).all()
+    usable_memberships = [
+        membership for membership in memberships if membership.institution_id in usable_ids
+    ]
     active = session.get("active_institution_id")
 
     if active is not None:
@@ -84,12 +95,17 @@ def validate_request_tenant() -> None:
         except (TypeError, ValueError):
             session.pop("active_institution_id", None)
         else:
-            if any(membership.institution_id == active_id for membership in memberships):
+            if any(
+                membership.institution_id == active_id
+                for membership in usable_memberships
+            ):
                 return
             session.pop("active_institution_id", None)
 
     student_memberships = [
-        membership for membership in memberships if membership.membership_role == "student"
+        membership
+        for membership in usable_memberships
+        if membership.membership_role == "student"
     ]
     if len(student_memberships) == 1:
         session["active_institution_id"] = student_memberships[0].institution_id
@@ -99,7 +115,7 @@ def validate_request_tenant() -> None:
     if current_user.role in {"admin", "counsellor"}:
         staff_memberships = [
             membership
-            for membership in memberships
+            for membership in usable_memberships
             if membership.membership_role in {"counsellor", "institution_admin"}
         ]
         if len(staff_memberships) == 1:

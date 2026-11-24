@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
-  Compass, GraduationCap, LayoutDashboard, LogOut, Map, Menu, Sparkles, Target, UserRound, X,
+  Compass, GraduationCap, LayoutDashboard, LogOut, Map, Menu, ShieldCheck, Sparkles, Target, UserRound, X,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
+import TenantSelector from './TenantSelector'
 
 const navigation = {
   student: [
@@ -15,8 +16,12 @@ const navigation = {
     { to: '/student/recommendations', label: 'Recommendations', icon: Sparkles },
     { to: '/student/skill-gap', label: 'Skill gap', icon: Target },
     { to: '/student/roadmaps', label: 'Roadmaps', icon: Map },
+    { to: '/student/school-consent', label: 'School & consent', icon: ShieldCheck },
   ],
-  admin: [{ to: '/admin/dashboard', label: 'Overview', icon: LayoutDashboard }],
+  admin: [
+    { to: '/admin/dashboard', label: 'Overview', icon: LayoutDashboard },
+    { to: '/admin/schools', label: 'Schools', icon: GraduationCap },
+  ],
   counsellor: [{ to: '/counsellor/dashboard', label: 'Overview', icon: LayoutDashboard }],
 }
 
@@ -87,6 +92,7 @@ export default function DashboardLayout() {
             </div>
           </div>
           <div className="flex items-center gap-3">
+            <TenantSelector />
             {user?.is_email_verified ? (
               <span className="hidden rounded-full bg-mint-50 px-3 py-1 text-xs font-semibold text-mint-700 sm:inline">Email verified</span>
             ) : (

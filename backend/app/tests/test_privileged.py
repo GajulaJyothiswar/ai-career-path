@@ -13,8 +13,10 @@ from app.models import (
     InstitutionMembership,
     StudentCounsellorAssignment,
     StudentProfile,
+    StudentSchoolConsent,
     User,
 )
+from app.models.base import utcnow
 from app.seeds.seed_careers import seed_careers
 
 PASSWORD = "StrongPass1!"
@@ -76,6 +78,25 @@ def setup_institution(app, admin_email: str, counsellor_emails=(), student_email
                     status="active",
                 )
             )
+        if role == "student":
+            existing_consent = StudentSchoolConsent.query.filter_by(
+                user_id=user.id,
+                institution_id=institution.id,
+                withdrawn_at=None,
+            ).first()
+            if existing_consent is None:
+                db.session.add(
+                    StudentSchoolConsent(
+                        user_id=user.id,
+                        institution_id=institution.id,
+                        school_participation=True,
+                        data_sharing=True,
+                        counsellor_access=True,
+                        guardian_required=False,
+                        guardian_consent=False,
+                        granted_at=utcnow(),
+                    )
+                )
     db.session.commit()
     return institution
 

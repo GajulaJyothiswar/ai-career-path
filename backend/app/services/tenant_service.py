@@ -11,6 +11,7 @@ from app.models import (
     InstitutionMembership,
     StudentCounsellorAssignment,
     StudentProfile,
+    StudentSchoolConsent,
     User,
 )
 from app.models.base import utcnow
@@ -41,7 +42,7 @@ def current_membership() -> InstitutionMembership | None:
         return None
     for membership in active_memberships(current_user.id):
         if membership.institution_id == active_id:
-            if not membership.institution.is_active:
+            if not membership.institution.is_verified:
                 return None
             return membership
     return None
@@ -77,7 +78,11 @@ def list_selectable_institutions() -> list[Institution]:
     if not ids:
         return []
     return (
-        Institution.query.filter(Institution.id.in_(ids), Institution.is_active.is_(True))
+        Institution.query.filter(
+            Institution.id.in_(ids),
+            Institution.is_active.is_(True),
+            Institution.verification_status == "verified",
+        )
         .order_by(Institution.name)
         .all()
     )
@@ -98,7 +103,7 @@ def set_active_institution(institution_id) -> InstitutionMembership:
         None,
     )
     institution = db.session.get(Institution, institution_id)
-    if membership is None or institution is None or not institution.is_active:
+    if membership is None or institution is None or not institution.is_verified:
         raise ApiError(
             "You do not have an active membership for that institution.",
             403,
@@ -116,7 +121,11 @@ def clear_active_institution() -> None:
 
 def auto_select_for_user(user: User) -> None:
     """Select a single unambiguous membership at login."""
-    memberships = active_memberships(user.id)
+    memberships = [
+        item
+        for item in active_memberships(user.id)
+        if item.institution is not None and item.institution.is_verified
+    ]
     students = [item for item in memberships if item.membership_role == "student"]
     if len(students) == 1:
         session["active_institution_id"] = students[0].institution_id
@@ -164,6 +173,20 @@ def _any_student_membership(user_id: int, institution_id: int) -> InstitutionMem
     )
 
 
+def active_school_consent(
+    user_id: int, institution_id: int
+) -> StudentSchoolConsent | None:
+    """Return the latest active participation consent for a student/school."""
+    records = (
+        StudentSchoolConsent.query.filter_by(
+            user_id=user_id, institution_id=institution_id
+        )
+        .order_by(StudentSchoolConsent.created_at.desc(), StudentSchoolConsent.id.desc())
+        .all()
+    )
+    return next((record for record in records if record.is_active), None)
+
+
 def can_access_student_profile(profile_id: int) -> bool:
     profile = db.session.get(StudentProfile, profile_id)
     if profile is None:
@@ -180,10 +203,16 @@ def can_access_student_profile(profile_id: int) -> bool:
     if student_user is None or not student_user.consent_data_collection:
         return False
 
+    consent = active_school_consent(profile.user_id, membership.institution_id)
+    if consent is None:
+        return False
+
     if membership.membership_role == "institution_admin":
         return True
 
     if membership.membership_role == "counsellor":
+        if not consent.allows_counsellor():
+            return False
         counsellor_profile = current_user.counsellor_profile
         if counsellor_profile is None or not counsellor_profile.is_active:
             return False
@@ -210,27 +239,44 @@ def require_student_access(profile_id: int) -> StudentProfile:
     return profile
 
 
-def transfer_student(student_user_id: int, target_institution_id: int) -> InstitutionMembership:
-    """Move a student to another institution while preserving all owned data."""
+def join_school(
+    student_user_id: int,
+    target_institution_id: int,
+    *,
+    action: str = "student_transferred",
+    commit: bool = True,
+) -> InstitutionMembership:
+    """Join a verified school, revoking any prior school access.
+
+    Student-owned profile, recommendations, roadmaps and progress are never
+    deleted. Only memberships, assignments and sessions are changed.
+    """
     from app.services.auth_service import log_activity
 
     student = db.session.get(User, student_user_id)
     target = db.session.get(Institution, target_institution_id)
     if student is None or student.role != "student":
         raise ApiError("Student account not found.", 404, "not_found")
-    if target is None or not target.is_active:
+    if target is None or not target.is_verified:
         raise ApiError("Target institution is unavailable.", 400, "validation_error")
 
-    previous = next(
-        (item for item in active_memberships(student.id) if item.membership_role == "student"),
-        None,
-    )
-    if previous is not None and previous.institution_id == target.id:
-        return previous
+    previous = [
+        item
+        for item in active_memberships(student.id)
+        if item.membership_role == "student" and item.institution_id != target.id
+    ]
+    if not previous and any(
+        item.institution_id == target.id for item in active_memberships(student.id)
+    ):
+        return next(
+            item
+            for item in active_memberships(student.id)
+            if item.institution_id == target.id and item.membership_role == "student"
+        )
 
-    previous_institution_id = previous.institution_id if previous else None
-    if previous is not None:
-        previous.deactivate()
+    previous_institution_ids = [item.institution_id for item in previous]
+    for membership in previous:
+        membership.deactivate()
 
     membership = _any_student_membership(student.id, target.id)
     if membership is None:
@@ -245,21 +291,29 @@ def transfer_student(student_user_id: int, target_institution_id: int) -> Instit
         membership.status = "active"
         membership.deactivated_at = None
 
-    if student.student_profile is not None and previous_institution_id is not None:
+    if student.student_profile is not None and previous_institution_ids:
         StudentCounsellorAssignment.query.filter(
             StudentCounsellorAssignment.student_profile_id == student.student_profile.id,
-            StudentCounsellorAssignment.institution_id == previous_institution_id,
+            StudentCounsellorAssignment.institution_id.in_(previous_institution_ids),
         ).update({"is_active": False}, synchronize_session=False)
 
     invalidate_user_sessions(student)
     log_activity(
         current_user.id if current_user.is_authenticated else student.id,
-        "student_transferred",
+        action,
         {"student_user_id": student.id, "institution_id": target.id},
         institution_id=target.id,
+        commit=False,
     )
-    db.session.commit()
+    db.session.flush()
+    if commit:
+        db.session.commit()
     return membership
+
+
+def transfer_student(student_user_id: int, target_institution_id: int) -> InstitutionMembership:
+    """Move a student to another institution while preserving all owned data."""
+    return join_school(student_user_id, target_institution_id, action="student_transferred")
 
 
 def leave_school(student_user_id: int | None = None) -> None:

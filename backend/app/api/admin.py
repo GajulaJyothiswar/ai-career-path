@@ -6,6 +6,7 @@ from datetime import date
 
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
+from sqlalchemy import or_
 
 from app.extensions import db
 from app.ml.predict import model_status
@@ -22,11 +23,13 @@ from app.models import (
     SkillGapReport,
     StudentCounsellorAssignment,
     StudentProfile,
+    StudentSchoolConsent,
     User,
 )
 from app.services import catalogue_service
 from app.services.auth_service import find_user_by_email, log_activity
 from app.services.tenant_service import (
+    active_school_consent,
     current_membership,
     require_student_access,
     require_tenant,
@@ -124,12 +127,24 @@ def list_students():
     institution_id = require_tenant()
     query = (
         User.query.join(InstitutionMembership, InstitutionMembership.user_id == User.id)
+        .join(
+            StudentSchoolConsent,
+            (StudentSchoolConsent.user_id == User.id)
+            & (StudentSchoolConsent.institution_id == institution_id),
+        )
         .filter(
             User.role == "student",
             InstitutionMembership.institution_id == institution_id,
             InstitutionMembership.membership_role == "student",
             InstitutionMembership.status == "active",
             User.consent_data_collection.is_(True),
+            StudentSchoolConsent.withdrawn_at.is_(None),
+            StudentSchoolConsent.school_participation.is_(True),
+            StudentSchoolConsent.data_sharing.is_(True),
+            or_(
+                StudentSchoolConsent.guardian_required.is_(False),
+                StudentSchoolConsent.guardian_consent.is_(True),
+            ),
         )
     )
     search = request.args.get("q")
@@ -182,6 +197,10 @@ def set_user_status(user_id: int):
         )
     ):
         raise ApiError("User not found.", 404, "not_found")
+    if user.role == "student" and active_school_consent(user.id, institution_id) is None:
+        raise ApiError(
+            "This student has not granted active school consent.", 403, "forbidden"
+        )
     if user.id == current_user.id:
         raise ApiError("You cannot change your own account status.", 400, "validation_error")
     payload = request.get_json(silent=True) or {}
@@ -306,6 +325,10 @@ def assign_counsellor():
         raise ApiError("Student or counsellor not found.", 404, "not_found")
     if not _has_active_membership(student.user_id, "student", institution_id):
         raise ApiError("Student is not an active member of this institution.", 404, "not_found")
+    if active_school_consent(student.user_id, institution_id) is None:
+        raise ApiError(
+            "The student has not granted active school consent.", 403, "forbidden"
+        )
     if not _has_active_membership(counsellor.user_id, "counsellor", institution_id):
         raise ApiError("Counsellor is not an active member of this institution.", 404, "not_found")
     existing = StudentCounsellorAssignment.query.filter_by(
@@ -338,6 +361,13 @@ def remove_assignment(assignment_id: int):
     assignment = db.session.get(StudentCounsellorAssignment, assignment_id)
     if assignment is None or assignment.institution_id != require_tenant():
         raise ApiError("Assignment not found.", 404, "not_found")
+    student_profile = db.session.get(StudentProfile, assignment.student_profile_id)
+    if student_profile is not None and active_school_consent(
+        student_profile.user_id, assignment.institution_id
+    ) is None:
+        raise ApiError(
+            "This student has not granted active school consent.", 403, "forbidden"
+        )
     db.session.delete(assignment)
     log_activity(current_user.id, "counsellor_unassigned", {"assignment_id": assignment_id})
     db.session.commit()

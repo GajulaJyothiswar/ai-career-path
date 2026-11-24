@@ -194,6 +194,8 @@ def log_activity(
     action: str,
     details: dict | None = None,
     institution_id: int | None = None,
+    *,
+    commit: bool = True,
 ) -> None:
     from flask import has_request_context, request, session
 
@@ -212,4 +214,5 @@ def log_activity(
         ip_address=request.remote_addr if has_request_context() else None,
     )
     db.session.add(entry)
-    db.session.commit()
+    if commit:
+        db.session.commit()

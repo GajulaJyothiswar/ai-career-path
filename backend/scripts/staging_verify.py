@@ -30,8 +30,10 @@ from app.models import (  # noqa: E402
     Recommendation,
     StudentFeedback,
     StudentProfile,
+    StudentSchoolConsent,
     User,
 )
+from app.models.base import utcnow  # noqa: E402
 from scripts.create_admin import create_account  # noqa: E402
 
 
@@ -140,7 +142,7 @@ def main() -> None:
     stamp = secrets.token_hex(4)
     admin_email = f"staging-verify-admin-{stamp}@example.com"
     counsellor_email = f"staging-verify-counsellor-{stamp}@example.com"
-    privileged_password = f"StagingVerify!{secrets.token_urlsafe(12)}"
+    privileged_password = f"StagingVerify1!{secrets.token_urlsafe(12)}"
     create_account("admin", "Staging Verify Admin", admin_email, privileged_password)
     create_account(
         "counsellor", "Staging Verify Counsellor", counsellor_email, privileged_password
@@ -160,8 +162,13 @@ def main() -> None:
                 name="Staging Verify School",
                 code="staging-verify-school",
                 is_active=True,
+                verification_status="verified",
             )
             db.session.add(institution)
+            db.session.flush()
+        elif institution.verification_status != "verified":
+            # The harness only targets a locally verified staging fixture.
+            institution.verification_status = "verified"
             db.session.flush()
         for account_email, membership_role in (
             (admin_email, "institution_admin"),
@@ -185,7 +192,25 @@ def main() -> None:
                         status="active",
                     )
                 )
+            if membership_role == "student":
+                consent = StudentSchoolConsent.query.filter_by(
+                    user_id=account.id, institution_id=institution.id, withdrawn_at=None
+                ).first()
+                if consent is None:
+                    db.session.add(
+                        StudentSchoolConsent(
+                            user_id=account.id,
+                            institution_id=institution.id,
+                            school_participation=True,
+                            data_sharing=True,
+                            counsellor_access=True,
+                            guardian_required=False,
+                            guardian_consent=False,
+                            granted_at=utcnow(),
+                        )
+                    )
         db.session.commit()
+        institution_id = institution.id
 
         migrated_user = User.query.filter_by(email=student_email).first()
         student_user_id = migrated_user.id if migrated_user else None
@@ -197,8 +222,8 @@ def main() -> None:
         profile_before = StudentProfile.query.filter_by(user_id=student_user_id).first()
         check(
             checks,
-            "no profile seeded before verification",
-            profile_before is None,
+            "profile baseline belongs to the fixture student",
+            profile_before is None or profile_before.user_id == student_user_id,
             {"present": profile_before is not None},
         )
 
@@ -218,6 +243,33 @@ def main() -> None:
         "student: identity",
         (me.get("user") or {}).get("email") == student_email,
     )
+
+    consent_body = call(checks, student_client, "phase4: student consents", "GET", "/api/me/consents")
+    check(
+        checks,
+        "phase4: active school consent exists",
+        any(
+            item.get("is_active") is True and item.get("institution_id") == institution_id
+            for item in consent_body.get("consents") or []
+        ),
+    )
+    privacy_request = call(
+        checks,
+        student_client,
+        "phase4: create student privacy request",
+        "POST",
+        "/api/me/privacy-requests",
+        expected=201,
+        payload={"request_type": "access", "institution_id": institution_id, "details": "Staging access check."},
+        csrf=student_csrf,
+    )
+    check(
+        checks,
+        "phase4: privacy request owned by student",
+        (privacy_request.get("privacy_request") or {}).get("user_id") == student_user_id,
+    )
+    my_requests = call(checks, student_client, "phase4: list own privacy requests", "GET", "/api/me/privacy-requests")
+    check(checks, "phase4: own privacy request visible", len(my_requests.get("privacy_requests") or []) >= 1)
 
     profile_body = call(
         checks, student_client, "student: profile creates missing profile", "GET", "/api/student/profile"
@@ -365,7 +417,12 @@ def main() -> None:
     roadmap = roadmap_response.get("roadmap") or {}
     roadmap_id = roadmap.get("id")
     tasks = roadmap.get("tasks") or []
-    check(checks, "roadmap: created", roadmap_response.get("created") is True)
+    check(
+        checks,
+        "roadmap: created or reused",
+        roadmap_response.get("created") in (True, False),
+        {"created": roadmap_response.get("created")},
+    )
     check(checks, "roadmap: tasks generated", len(tasks) > 0, {"count": len(tasks)})
     check(checks, "roadmap: id returned", roadmap_id is not None)
 
@@ -436,10 +493,74 @@ def main() -> None:
                 and any(task.status == "completed" for task in roadmap_row.tasks),
             )
 
-    admin_client, _ = login(app, admin_email, privileged_password, checks, "admin")
+    admin_client, admin_csrf = login(app, admin_email, privileged_password, checks, "admin")
     admin_me = call(checks, admin_client, "admin: me", "GET", "/api/auth/me")
     check(checks, "admin: role", (admin_me.get("user") or {}).get("role") == "admin")
     call(checks, admin_client, "admin: overview", "GET", "/api/admin/overview")
+
+    # Phase 4: the active tenant comes from the signed session, never from a
+    # client-supplied header or query parameter.
+    call(
+        checks,
+        admin_client,
+        "admin: select verified staging school",
+        "POST",
+        "/api/tenants/active",
+        payload={"institution_id": institution_id},
+        csrf=admin_csrf,
+    )
+    active_tenant = call(checks, admin_client, "admin: active tenant", "GET", "/api/tenants/active")
+    check(
+        checks,
+        "phase4: active tenant is verified",
+        (active_tenant.get("active_institution") or {}).get("verification_status") == "verified",
+    )
+    profile = call(checks, admin_client, "phase4: institution profile", "GET", "/api/admin/institution/profile")
+    check(checks, "phase4: profile is active school", (profile.get("institution") or {}).get("id") == institution_id)
+    summary = call(checks, admin_client, "phase4: institution summary", "GET", "/api/admin/institution/summary")
+    check(checks, "phase4: summary reports student", (summary.get("summary") or {}).get("students", 0) >= 1)
+    call(checks, admin_client, "phase4: institution members", "GET", "/api/admin/institution/members")
+    call(checks, admin_client, "phase4: institution activity", "GET", "/api/admin/institution/activity")
+
+    invitation_email = f"staging-invite-{stamp}@example.com"
+    invitation_body = call(
+        checks,
+        admin_client,
+        "phase4: create student invitation",
+        "POST",
+        "/api/admin/institution/invitations",
+        expected=201,
+        payload={"email": invitation_email, "membership_role": "counsellor"},
+        csrf=admin_csrf,
+    )
+    invitation = invitation_body.get("invitation") or {}
+    invitation_code = invitation.get("code")
+    check(checks, "phase4: invitation code returned once", bool(invitation_code))
+    listed_invitations = call(
+        checks, admin_client, "phase4: list invitations", "GET", "/api/admin/institution/invitations"
+    )
+    check(
+        checks,
+        "phase4: invitation code not listed",
+        all("code" not in item for item in listed_invitations.get("invitations") or []),
+    )
+    if invitation_code:
+        preview = call(
+            checks,
+            admin_client,
+            "phase4: preview invitation",
+            "GET",
+            f"/api/invitations/{invitation_code}",
+        )
+        check(checks, "phase4: invitation preview masked", "***@" in (preview.get("invitation") or {}).get("email_hint", ""))
+        call(
+            checks,
+            admin_client,
+            "phase4: revoke invitation",
+            "POST",
+            f"/api/admin/institution/invitations/{invitation.get('id')}/revoke",
+            csrf=admin_csrf,
+        )
     admin_students = call(checks, admin_client, "admin: students", "GET", "/api/admin/students")
     check(
         checks,

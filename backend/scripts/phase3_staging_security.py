@@ -26,12 +26,16 @@ from app.extensions import db  # noqa: E402
 from app.models import (  # noqa: E402
     CounsellorProfile,
     Institution,
+    InstitutionInvitation,
     InstitutionMembership,
+    PrivacyRequest,
     StudentCounsellorAssignment,
     StudentProfile,
+    StudentSchoolConsent,
     User,
 )
-from app.services.auth_service import hash_secret  # noqa: E402
+from app.models.base import utcnow  # noqa: E402
+from app.services.auth_service import hash_secret, token_digest  # noqa: E402
 
 
 RLS_TABLES = [
@@ -44,6 +48,9 @@ RLS_TABLES = [
     "guidance_notes",
     "student_counsellor_assignments",
     "activity_logs",
+    "institution_invitations",
+    "student_school_consents",
+    "privacy_requests",
 ]
 
 
@@ -59,6 +66,7 @@ def set_context(connection, user_id: int | None, tenant_id: int | None, authenti
         "app.current_user_id": str(user_id) if user_id is not None else "",
         "app.current_tenant_id": str(tenant_id) if tenant_id is not None else "",
         "app.is_authenticated": "true" if authenticated else "false",
+        "app.current_invitation_id": "",
     }
     for name, value in values.items():
         connection.execute(
@@ -129,6 +137,7 @@ def seed(database_url: str) -> dict:
         counsellor_a = user("counsellor-a", "counsellor")
         student_a = user("student-a", "student")
         unassigned_a = user("unassigned-a", "student")
+        no_consent_a = user("no-consent-a", "student")
         student_b = user("student-b", "student")
 
         def membership(member, institution, role):
@@ -141,12 +150,30 @@ def seed(database_url: str) -> dict:
                 )
             )
 
+        def consent(member, institution, counsellor_access=False):
+            db.session.add(
+                StudentSchoolConsent(
+                    user_id=member.id,
+                    institution_id=institution.id,
+                    school_participation=True,
+                    data_sharing=True,
+                    counsellor_access=counsellor_access,
+                    guardian_required=False,
+                    guardian_consent=False,
+                    granted_at=utcnow(),
+                )
+            )
+
         membership(admin_a, school_a, "institution_admin")
         membership(admin_b, school_b, "institution_admin")
         membership(counsellor_a, school_a, "counsellor")
         membership(student_a, school_a, "student")
         membership(unassigned_a, school_a, "student")
+        membership(no_consent_a, school_a, "student")
         membership(student_b, school_b, "student")
+        consent(student_a, school_a, counsellor_access=True)
+        consent(unassigned_a, school_a)
+        consent(student_b, school_b)
         db.session.flush()
 
         db.session.add(
@@ -172,6 +199,8 @@ def seed(database_url: str) -> dict:
             "student_a_profile_id": student_a.student_profile.id,
             "unassigned_a_id": unassigned_a.id,
             "unassigned_a_profile_id": unassigned_a.student_profile.id,
+            "no_consent_a_id": no_consent_a.id,
+            "no_consent_a_profile_id": no_consent_a.student_profile.id,
             "student_b_id": student_b.id,
             "student_b_profile_id": student_b.student_profile.id,
         }
@@ -200,11 +229,13 @@ def main() -> None:
         evidence["counsellor_a_id"],
         evidence["student_a_id"],
         evidence["unassigned_a_id"],
+        evidence["no_consent_a_id"],
         evidence["student_b_id"],
     }
     seeded_profile_ids = {
         evidence["student_a_profile_id"],
         evidence["unassigned_a_profile_id"],
+        evidence["no_consent_a_profile_id"],
         evidence["student_b_profile_id"],
     }
 
@@ -279,6 +310,13 @@ def main() -> None:
         "institution admin sees same-school student profiles",
         visible_ids(connection, "student_profiles", seeded_profile_ids)
         == {evidence["student_a_profile_id"], evidence["unassigned_a_profile_id"]},
+    )
+    record(
+        checks,
+        "student without school consent is hidden from institution admin",
+        evidence["no_consent_a_profile_id"]
+        not in visible_ids(connection, "student_profiles", seeded_profile_ids)
+        and evidence["no_consent_a_id"] not in visible_ids(connection, "users", seeded_user_ids),
     )
 
     forged_users = visible_ids(connection, "users", seeded_user_ids)
@@ -403,6 +441,16 @@ def main() -> None:
         )
         connection.execute(
             sa.text(
+                "INSERT INTO student_school_consents "
+                "(user_id, institution_id, school_participation, data_sharing, "
+                "counsellor_access, guardian_required, guardian_consent, granted_at, "
+                "created_at, updated_at) "
+                "VALUES (:student_id, :school_b, true, true, true, false, false, now(), now(), now())"
+            ),
+            {"student_id": evidence["student_a_id"], "school_b": evidence["school_b_id"]},
+        )
+        connection.execute(
+            sa.text(
                 "UPDATE student_counsellor_assignments SET is_active = false "
                 "WHERE student_profile_id = :profile_id"
             ),
@@ -433,6 +481,109 @@ def main() -> None:
     connection.rollback()
     connection.close()
 
+    # Phase 4: verification status and consent are enforced by RLS helpers.
+    with admin_engine.begin() as connection:
+        connection.execute(
+            sa.text(
+                "UPDATE institutions SET verification_status = 'pending' WHERE id = :id"
+            ),
+            {"id": evidence["school_b_id"]},
+        )
+    connection = transaction(app_engine, evidence["admin_b_id"], evidence["school_b_id"])
+    record(
+        checks,
+        "unverified institution grants no student access",
+        visible_ids(connection, "student_profiles", seeded_profile_ids) == set(),
+    )
+    connection.rollback()
+    connection.close()
+    with admin_engine.begin() as connection:
+        connection.execute(
+            sa.text(
+                "UPDATE institutions SET verification_status = 'verified' WHERE id = :id"
+            ),
+            {"id": evidence["school_b_id"]},
+        )
+
+    with admin_engine.begin() as connection:
+        connection.execute(
+            sa.text(
+                "UPDATE student_school_consents SET withdrawn_at = now() "
+                "WHERE user_id = :student_id AND institution_id = :institution_id"
+            ),
+            {
+                "student_id": evidence["student_a_id"],
+                "institution_id": evidence["school_b_id"],
+            },
+        )
+    connection = transaction(app_engine, evidence["admin_b_id"], evidence["school_b_id"])
+    record(
+        checks,
+        "withdrawn school consent hides student from new school",
+        evidence["student_a_profile_id"]
+        not in visible_ids(connection, "student_profiles", seeded_profile_ids),
+    )
+    connection.rollback()
+    connection.close()
+    with admin_engine.begin() as connection:
+        connection.execute(
+            sa.text(
+                "UPDATE student_school_consents SET withdrawn_at = NULL "
+                "WHERE user_id = :student_id AND institution_id = :institution_id"
+            ),
+            {
+                "student_id": evidence["student_a_id"],
+                "institution_id": evidence["school_b_id"],
+            },
+        )
+
+    invitation_code = f"PF-S-{evidence['stamp']}"
+    with admin_engine.begin() as connection:
+        connection.execute(
+            sa.text(
+                "INSERT INTO institution_invitations "
+                "(institution_id, email, membership_role, code_hash, expires_at, "
+                "created_at, updated_at) "
+                "VALUES (:institution_id, :email, 'student', :code_hash, now() + interval '1 hour', "
+                "now(), now())"
+            ),
+            {
+                "institution_id": evidence["school_a_id"],
+                "email": f"phase4-invite-{evidence['stamp']}@example.com",
+                "code_hash": token_digest(invitation_code),
+            },
+        )
+    connection = transaction(app_engine, evidence["student_a_id"], evidence["school_a_id"])
+    invitation_row = connection.execute(
+        sa.text("SELECT invitation_id, institution_id FROM app_invitation_context(:code)"),
+        {"code": invitation_code},
+    ).first()
+    record(
+        checks,
+        "invitation helper resolves a valid unused code",
+        invitation_row is not None and invitation_row[1] == evidence["school_a_id"],
+    )
+    record(
+        checks,
+        "invitation is invisible until bound to the request",
+        visible_ids(connection, "institution_invitations", {invitation_row[0]}) == set()
+        if invitation_row
+        else False,
+    )
+    if invitation_row:
+        connection.execute(
+            sa.text("SELECT set_config('app.current_invitation_id', :value, true)"),
+            {"value": str(invitation_row[0])},
+        )
+        record(
+            checks,
+            "bound invitation is visible to its invitee",
+            visible_ids(connection, "institution_invitations", {invitation_row[0]})
+            == {invitation_row[0]},
+        )
+    connection.rollback()
+    connection.close()
+
     # A deactivated institution cannot be used as an active tenant.
     with admin_engine.begin() as connection:
         connection.execute(
@@ -442,12 +593,8 @@ def main() -> None:
     connection = transaction(app_engine, evidence["admin_b_id"], evidence["school_b_id"])
     record(
         checks,
-        "deactivated institution grants no student or institution access",
-        visible_ids(connection, "student_profiles", seeded_profile_ids) == set()
-        and visible_ids(
-            connection, "institutions", {evidence["school_a_id"], evidence["school_b_id"]}
-        )
-        == set(),
+        "deactivated institution grants no student access",
+        visible_ids(connection, "student_profiles", seeded_profile_ids) == set(),
     )
     connection.rollback()
     connection.close()

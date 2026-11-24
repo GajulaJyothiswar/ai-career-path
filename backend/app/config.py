@@ -107,6 +107,8 @@ class Config:
         "forgot_password_ip": (5, 3600),
         "forgot_password_email": (3, 3600),
         "reset_token_ip": (10, 900),
+        "invitation_preview_ip": (30, 900),
+        "invitation_accept_ip": (10, 900),
     }
 
     MAIL_SERVER = os.environ.get("MAIL_SERVER", "")
@@ -122,6 +124,7 @@ class Config:
     OTP_MAX_ATTEMPTS = _int("OTP_MAX_ATTEMPTS", 5)
     DEV_OTP_TO_CONSOLE = False
     PASSWORD_RESET_EXPIRY_MINUTES = _int("PASSWORD_RESET_EXPIRY_MINUTES", 30)
+    INVITATION_EXPIRY_HOURS = _int("INVITATION_EXPIRY_HOURS", 72)
 
     ML_DIR = Path(__file__).resolve().parent / "ml"
     MODEL_DIR = ML_DIR / "models"
