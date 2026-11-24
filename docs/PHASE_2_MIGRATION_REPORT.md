@@ -148,10 +148,13 @@ The dependency is now pinned in `backend/requirements.txt`, documented in
 | Native binary wheel | `binary` | 18.4 | 1 | PASS |
 | Pure Python + signed EDB libpq | `python` | 17.12 | 1 | PASS |
 
-Linux runtime connectivity could not be executed on this Windows host because
-WSL and Docker are not installed. A manylinux `cp312` wheel preflight for
-`psycopg==3.3.9`, `psycopg-binary==3.3.9`, and `tzdata==2026.6` succeeded; a
-runtime check in the actual AWS environment is still required before cutover.
+Linux runtime connectivity remains **pending**. The user declined installation
+of WSL2/Ubuntu or Docker on the Windows host. No Git remote, AWS profile, SSH
+target, or authenticated CI CLI was available from this environment, so an
+external Linux runner could not be started. A manylinux `cp312` wheel preflight
+for `psycopg==3.3.9`, `psycopg-binary==3.3.9`, and `tzdata==2026.6` succeeded,
+and a ready-to-run GitHub Actions workflow is included at
+`.github/workflows/linux-driver-check.yml`. No Linux runtime pass is claimed.
 
 ## 5. Schema migration
 
@@ -373,9 +376,10 @@ against `pathfinder_phase2_api`, which started with no student profile.
     accounts and a student profile. The API database was rebuilt from the
     verified snapshot, revalidated with zero failures, and the final smoke was
     rerun. Canonical and restore evidence was unaffected.
-14. Linux runtime connectivity could not be executed locally because WSL and
-    Docker are unavailable; `cp312` manylinux wheel preflight passed and an AWS
-    runtime check remains outstanding.
+14. Linux runtime connectivity could not be executed locally because WSL/Docker
+    installation was declined, and no external Linux CI/AWS/SSH environment was
+    available. The `cp312` manylinux wheel preflight passed; a runtime check on
+    a Linux runner remains outstanding.
 
 No data loss or migration mismatch remained after resolution.
 
@@ -462,8 +466,10 @@ The literal password is intentionally not reproduced here.
 - No live cutover or application database switch was performed.
 - No production infrastructure was provisioned.
 - No AWS costs were incurred or approved in this phase.
-- Linux runtime connectivity was not executed on this host; WSL and Docker are
-  not installed. Only the manylinux wheel preflight was possible.
+- Linux runtime connectivity was not executed. WSL/Docker installation was
+  declined and no external Linux CI/AWS/SSH environment was available. Only
+  the manylinux wheel preflight was possible; the GitHub Actions workflow is
+  prepared but has not run.
 - Windows Application Control was not disabled or weakened; the signed EDB
   binary fallback was used instead.
 - No production security control, secret storage, TLS configuration, or backup

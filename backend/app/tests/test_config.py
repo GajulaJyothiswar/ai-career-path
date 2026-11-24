@@ -3,7 +3,14 @@
 import pytest
 
 from app import create_app
-from app.config import Config, DevelopmentConfig, ProductionConfig, TestingConfig, get_config
+from app.config import (
+    Config,
+    DevelopmentConfig,
+    ProductionConfig,
+    StagingConfig,
+    TestingConfig,
+    get_config,
+)
 
 
 def _production_app(monkeypatch, **overrides):
@@ -56,8 +63,50 @@ def test_development_and_testing_configs_are_isolated():
     assert TestingConfig.TRUST_PROXY_HEADERS is False
 
 
+def test_staging_config_is_isolated(monkeypatch):
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql+psycopg://pf:pf@db.example.test:5432/pathfinder_staging",
+    )
+    monkeypatch.setattr(StagingConfig, "SECRET_KEY", "staging-secret-" + "x" * 48)
+    monkeypatch.setattr(StagingConfig, "TRUSTED_HOSTS", ["staging.example.test"])
+
+    assert StagingConfig.ENVIRONMENT == "staging"
+    assert StagingConfig.DEBUG is False
+    assert StagingConfig.TESTING is False
+    assert StagingConfig.DEV_OTP_TO_CONSOLE is False
+    StagingConfig.validate()
+
+
+def test_staging_requires_postgresql_and_explicit_guards(monkeypatch):
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql+psycopg://pf:pf@db.example.test:5432/pathfinder_staging",
+    )
+    monkeypatch.setattr(StagingConfig, "SECRET_KEY", "staging-secret-" + "x" * 48)
+    monkeypatch.setattr(StagingConfig, "TRUSTED_HOSTS", ["staging.example.test"])
+
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///career_path.db")
+    with pytest.raises(RuntimeError, match="DATABASE_URL"):
+        StagingConfig.validate()
+
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql+psycopg://pf:pf@db.example.test:5432/pathfinder_staging",
+    )
+    monkeypatch.setattr(StagingConfig, "SECRET_KEY", None)
+    with pytest.raises(RuntimeError, match="SECRET_KEY"):
+        StagingConfig.validate()
+
+    monkeypatch.setattr(StagingConfig, "SECRET_KEY", "staging-secret-" + "x" * 48)
+    monkeypatch.setattr(StagingConfig, "TRUSTED_HOSTS", ["*"])
+    with pytest.raises(RuntimeError, match="Wildcard"):
+        StagingConfig.validate()
+
+
 def test_get_config_selects_named_environment(monkeypatch):
     assert get_config("development") is DevelopmentConfig
+    assert get_config("staging") is StagingConfig
     assert get_config("testing") is TestingConfig
     assert get_config("production") is ProductionConfig
 

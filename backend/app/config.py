@@ -164,6 +164,48 @@ class TestingConfig(Config):
     DEV_OTP_TO_CONSOLE = True
 
 
+class StagingConfig(Config):
+    """PostgreSQL-only staging configuration for controlled cutover rehearsals.
+
+    Staging is non-production but must still fail closed on database choice,
+    secret configuration and host allowlisting. HTTPS enforcement and secure
+    cookies can be enabled when staging is exposed over TLS; local staging runs
+    may leave them off explicitly.
+    """
+
+    ENVIRONMENT = "staging"
+    DEBUG = False
+    TESTING = False
+    SECRET_KEY = os.environ.get("SECRET_KEY")
+    SESSION_COOKIE_SECURE = _bool("SESSION_COOKIE_SECURE", False)
+    REMEMBER_COOKIE_SECURE = _bool("REMEMBER_COOKIE_SECURE", False)
+    CSRF_COOKIE_SECURE = _bool("CSRF_COOKIE_SECURE", False)
+    FORCE_HTTPS = _bool("FORCE_HTTPS", False)
+    HSTS_ENABLED = _bool("HSTS_ENABLED", False)
+    DEV_OTP_TO_CONSOLE = False
+
+    @classmethod
+    def validate(cls) -> None:
+        if not cls.SECRET_KEY or len(cls.SECRET_KEY) < 32:
+            raise RuntimeError("Staging requires a SECRET_KEY of at least 32 characters.")
+        uri = os.environ.get("DATABASE_URL", "")
+        if not uri.startswith("postgresql+psycopg://"):
+            raise RuntimeError(
+                "Staging requires an explicit postgresql+psycopg:// DATABASE_URL; "
+                "SQLite is not permitted."
+            )
+        if not cls.TRUSTED_HOSTS or any(
+            not isinstance(host, str) or not host.strip() for host in cls.TRUSTED_HOSTS
+        ):
+            raise RuntimeError("Staging requires a non-empty TRUSTED_HOSTS list.")
+        if any(host.strip().lower().startswith("*") for host in cls.TRUSTED_HOSTS):
+            raise RuntimeError("Wildcard TRUSTED_HOSTS entries are not allowed in staging.")
+        if cls.DEBUG or cls.TESTING or cls.DEV_OTP_TO_CONSOLE:
+            raise RuntimeError("Staging cannot enable DEBUG, TESTING or DEV_OTP_TO_CONSOLE.")
+        if not cls.CORS_ORIGINS or "*" in cls.CORS_ORIGINS:
+            raise RuntimeError("Staging requires an explicit CORS_ORIGINS allowlist.")
+
+
 class ProductionConfig(Config):
     """Production configuration. No development fallback is permitted here."""
 
@@ -211,6 +253,7 @@ class ProductionConfig(Config):
 
 CONFIG_MAP = {
     "development": DevelopmentConfig,
+    "staging": StagingConfig,
     "testing": TestingConfig,
     "production": ProductionConfig,
 }
@@ -222,6 +265,6 @@ def get_config(name: str | None = None):
     config = CONFIG_MAP.get(selected)
     if config is None:
         raise RuntimeError(
-            f"Unknown FLASK_ENV '{selected}'. Use development, testing or production."
+            f"Unknown FLASK_ENV '{selected}'. Use development, staging, testing or production."
         )
     return config

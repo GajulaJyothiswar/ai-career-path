@@ -150,3 +150,22 @@ python -m pip download --only-binary=:all: `
 
 This verifies dependency resolvability and wheel availability. It does not
 replace a runtime connectivity check in the actual AWS environment.
+
+## Linux CI runtime check
+
+A ready-to-run GitHub Actions workflow is provided at
+`.github/workflows/linux-driver-check.yml`. On a repository with Actions
+enabled, it:
+
+- runs on `ubuntu-latest`;
+- installs the pinned `requirements.txt`, including `psycopg[binary]==3.3.9`;
+- starts a PostgreSQL 17 service with a throwaway CI-only password;
+- runs `scripts/check_pg_driver.py`;
+- asserts `SELECT 1` succeeds and reports `passed: true`.
+
+The workflow has **not** been executed in this environment because the
+repository has no configured remote and no authenticated CI/AWS runner was
+available. Linux runtime verification is therefore recorded as pending in
+`docs/PHASE_2_MIGRATION_REPORT.md` and
+`docs/STAGING_VERIFICATION_REPORT.md`. No runtime pass is claimed until the
+workflow or an equivalent AWS Linux host produces evidence.
