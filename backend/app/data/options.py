@@ -22,6 +22,23 @@ EDUCATION_BOARDS = [
 
 SCHOOL_TYPES = ["Government", "Private", "Aided", "Other", "Prefer not to say"]
 
+# Indicative convenience lists. Students may leave these unanswered.
+SUBJECTS = [
+    "Mathematics", "Science", "Physics", "Chemistry", "Biology",
+    "Computer Science", "Commerce", "Accountancy", "Economics",
+    "History", "Political Science", "Geography", "English",
+    "Social Science", "Vocational subject", "Other",
+]
+
+STREAMS = [
+    "Science", "Commerce", "Arts / Humanities", "Vocational / Skill-based", "Not sure yet",
+]
+
+CAREER_GOALS = [
+    "Explore my options", "Choose a higher education route", "Build job-ready skills",
+    "Prepare for a specific career", "Start a practical or skill-based route", "Not sure yet",
+]
+
 INTERESTS = [
     "Computers and Technology", "Mathematics", "Science", "Business", "Finance",
     "Art and Design", "Healthcare", "Biology", "Engineering", "Agriculture",
@@ -80,6 +97,9 @@ def options_payload() -> dict:
         "states": STATES_AND_UTS,
         "boards": EDUCATION_BOARDS,
         "school_types": SCHOOL_TYPES,
+        "subjects": SUBJECTS,
+        "streams": STREAMS,
+        "career_goals": CAREER_GOALS,
         "interests": INTERESTS,
         "strengths": STRENGTHS,
         "skills": SKILLS,

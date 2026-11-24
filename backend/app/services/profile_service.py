@@ -4,14 +4,17 @@ from __future__ import annotations
 
 from app.data.options import (
     BUDGET_PREFERENCES,
+    CAREER_GOALS,
     EDUCATION_BOARDS,
     HIGHER_EDUCATION_INTEREST,
     LANGUAGES,
     LEARNING_PREFERENCES,
     SCHOOL_TYPES,
     STATES_AND_UTS,
+    STREAMS,
     STUDY_DURATIONS,
     STUDY_LOCATIONS,
+    SUBJECTS,
 )
 from app.extensions import db
 from app.models import Interest, Skill, StudentProfile, StudentSkill, Strength
@@ -27,6 +30,7 @@ ALLOWED_VALUES = {
     "preferred_language": set(LANGUAGES),
     "education_board": set(EDUCATION_BOARDS),
     "school_type": set(SCHOOL_TYPES),
+    "preferred_stream": set(STREAMS),
     "learning_preference": {item["value"] for item in LEARNING_PREFERENCES},
     "higher_education_interest": set(HIGHER_EDUCATION_INTEREST),
     "preferred_study_duration": set(STUDY_DURATIONS),
@@ -42,6 +46,8 @@ PROFILE_FIELDS = {
     "tenth_percentage": "tenth_percentage",
     "education_board": "education_board",
     "school_type": "school_type",
+    "preferred_stream": "preferred_stream",
+    "marksheet_note": "marksheet_note",
     "additional_interests": "additional_interests",
     "learning_preference": "learning_preference",
     "higher_education_interest": "higher_education_interest",
@@ -116,6 +122,33 @@ def _relocation_value(value):
     return as_bool(value)
 
 
+def _explicit_bool(value, field: str) -> bool:
+    """Require a real boolean for an explicit consent-style answer."""
+    if not isinstance(value, bool):
+        raise ApiError(f"{field} must be true or false.", 400, "validation_error")
+    return value
+
+
+def _optional_choices(value, field: str, allowed: set[str], max_items: int = 8) -> list[str]:
+    """Validate a short optional list of curated choices."""
+    if value is None or value == "":
+        return []
+    if not isinstance(value, (list, tuple)):
+        raise ApiError(f"{field} must be a list of choices.", 400, "validation_error")
+    items: list[str] = []
+    for item in value:
+        if not isinstance(item, str) or not item.strip():
+            raise ApiError(f"{field} contains an invalid choice.", 400, "validation_error")
+        text = item.strip()
+        if text not in allowed:
+            raise ApiError(f"Please choose valid {field.replace('_', ' ')}.", 400, "validation_error")
+        if text not in items:
+            items.append(text)
+    if len(items) > max_items:
+        raise ApiError(f"{field} cannot contain more than {max_items} choices.", 400, "validation_error")
+    return items
+
+
 def apply_profile_fields(profile: StudentProfile, payload: dict) -> None:
     """Validate the full payload before applying any change to the profile."""
     updates = {}
@@ -138,6 +171,19 @@ def apply_profile_fields(profile: StudentProfile, payload: dict) -> None:
             raise ApiError("Class 10 percentage must be between 0 and 100.", 400, "validation_error")
         updates["tenth_percentage"] = round(percentage, 2)
 
+    if "preferred_subjects" in payload:
+        updates["preferred_subjects"] = _optional_choices(
+            payload["preferred_subjects"], "preferred_subjects", set(SUBJECTS)
+        )
+    if "career_goals" in payload:
+        updates["career_goals"] = _optional_choices(
+            payload["career_goals"], "career_goals", set(CAREER_GOALS)
+        )
+    if "marksheet_upload_consent" in payload:
+        updates["marksheet_upload_consent"] = _explicit_bool(
+            payload["marksheet_upload_consent"], "marksheet_upload_consent"
+        )
+
     for key, column in PROFILE_FIELDS.items():
         if key in ("age", "tenth_percentage") or key not in payload:
             continue
@@ -145,7 +191,7 @@ def apply_profile_fields(profile: StudentProfile, payload: dict) -> None:
             updates[column] = _relocation_value(payload[key])
             continue
 
-        max_length = 500 if key == "additional_interests" else 150
+        max_length = 500 if key in {"additional_interests", "marksheet_note"} else 150
         value = _clean_string(payload[key], key, max_length)
         if key in ALLOWED_VALUES and value is not None and value not in ALLOWED_VALUES[key]:
             raise ApiError(f"Please choose a valid {key.replace('_', ' ')}.", 400, "validation_error")

@@ -12,7 +12,7 @@ import json
 import os
 import secrets
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import sqlalchemy as sa
@@ -45,6 +45,11 @@ QUESTIONNAIRE = {
     "tenth_percentage": 82.5,
     "education_board": "CBSE",
     "school_type": "Private",
+    "preferred_subjects": ["Mathematics", "Science"],
+    "preferred_stream": "Science",
+    "career_goals": ["Choose a higher education route"],
+    "marksheet_upload_consent": True,
+    "marksheet_note": "PCM subjects in Class 10",
     "interests": ["Computers and Technology", "Mathematics"],
     "strengths": ["Logical thinking", "Problem-solving"],
     "skills": [
@@ -315,6 +320,57 @@ def main() -> None:
         (reread.get("profile") or {}).get("district") == "Staging Verification",
     )
 
+    limited_questionnaire = call(
+        checks,
+        student_client,
+        "phase5: minimal questionnaire still finalises",
+        "POST",
+        "/api/student/questionnaire",
+        payload={
+            "tenth_percentage": 70.5,
+            "preferred_subjects": [],
+            "preferred_stream": "",
+            "career_goals": [],
+            "interests": [],
+            "strengths": [],
+            "skills": [],
+            "learning_preference": "",
+        },
+        csrf=student_csrf,
+    )
+    check(
+        checks,
+        "phase5: minimal questionnaire completed",
+        (limited_questionnaire.get("profile") or {}).get("onboarding_completed") is True,
+    )
+    limited_recommendations = call(
+        checks,
+        student_client,
+        "phase5: limited-data recommendations",
+        "POST",
+        "/api/recommendations/generate?limit=3",
+        csrf=student_csrf,
+    )
+    limited_recs = limited_recommendations.get("recommendations") or []
+    check(checks, "phase5: limited-data shortlist generated", len(limited_recs) >= 3)
+    check(
+        checks,
+        "phase5: limited-data reason stored",
+        all(
+            any("Only limited profile information" in reason for reason in record.get("match_reasons") or [])
+            for record in limited_recs
+        ),
+        {"count": len(limited_recs)},
+    )
+    check(
+        checks,
+        "phase5: limited-data explanation inputs stored",
+        all(
+            (record.get("explanation_inputs") or {}).get("data_sufficiency") == "limited"
+            for record in limited_recs
+        ),
+    )
+
     questionnaire = call(
         checks,
         student_client,
@@ -329,6 +385,22 @@ def main() -> None:
     check(checks, "student: interest relationships", len(qprofile.get("interests") or []) >= 2)
     check(checks, "student: strength relationships", len(qprofile.get("strengths") or []) >= 2)
     check(checks, "student: skill relationships", len(qprofile.get("skills") or []) >= 2)
+    check(
+        checks,
+        "phase5: optional assessment fields stored",
+        qprofile.get("preferred_subjects") == ["Mathematics", "Science"]
+        and qprofile.get("preferred_stream") == "Science"
+        and qprofile.get("career_goals") == ["Choose a higher education route"]
+        and qprofile.get("marksheet_upload_consent") is True
+        and qprofile.get("marksheet_note") == "PCM subjects in Class 10",
+    )
+    check(
+        checks,
+        "phase5: optional guidance gaps reduced",
+        "preferred_subjects" not in (qprofile.get("missing_guidance_fields") or [])
+        and "preferred_stream" not in (qprofile.get("missing_guidance_fields") or [])
+        and "career_goals" not in (qprofile.get("missing_guidance_fields") or []),
+    )
 
     recommendations = call(
         checks,
@@ -340,6 +412,31 @@ def main() -> None:
     )
     recs = recommendations.get("recommendations") or []
     check(checks, "recommendations: generated", len(recs) >= 3, {"count": len(recs)})
+    check(
+        checks,
+        "phase5: score breakdown stored",
+        all(
+            (record.get("score_breakdown") or {}).get("rule_total") == record.get("rule_score")
+            for record in recs
+        ),
+        {"count": len(recs)},
+    )
+    check(
+        checks,
+        "phase5: academic context component exposed",
+        all(
+            "academic_context" in ((record.get("score_breakdown") or {}).get("rule_components") or {})
+            for record in recs
+        ),
+    )
+    check(
+        checks,
+        "phase5: rich explanation inputs stored",
+        all(
+            (record.get("explanation_inputs") or {}).get("data_sufficiency") == "rich"
+            for record in recs
+        ),
+    )
     recommendation_id = recs[0].get("id") if recs else None
     check(checks, "recommendations: id returned", recommendation_id is not None)
 
@@ -425,6 +522,15 @@ def main() -> None:
     )
     check(checks, "roadmap: tasks generated", len(tasks) > 0, {"count": len(tasks)})
     check(checks, "roadmap: id returned", roadmap_id is not None)
+    check(
+        checks,
+        "phase5: roadmap task kinds exposed",
+        all(
+            task.get("task_kind") in {"milestone", "practice", "project", "resource", "review"}
+            for task in tasks
+        ),
+        {"count": len(tasks)},
+    )
 
     if roadmap_id is not None:
         call(
@@ -493,6 +599,57 @@ def main() -> None:
                 and any(task.status == "completed" for task in roadmap_row.tasks),
             )
 
+    # A fresh temporary student proves the new roadmap generator emits explicit
+    # task kinds even when the migrated fixture already has an older roadmap.
+    phase5_student_email = f"staging-phase5-student-{stamp}@example.com"
+    with app.app_context():
+        phase5_student = User(
+            full_name="Staging Phase Five Student",
+            email=phase5_student_email,
+            role="student",
+            is_email_verified=True,
+            is_active=True,
+            consent_data_collection=True,
+        )
+        phase5_student.set_password(privileged_password)
+        db.session.add(phase5_student)
+        db.session.commit()
+    results["temporary_accounts_created"].append("student")
+    phase5_client, phase5_csrf = login(
+        app, phase5_student_email, privileged_password, checks, "phase5 student"
+    )
+    call(
+        checks,
+        phase5_client,
+        "phase5: fresh student questionnaire",
+        "POST",
+        "/api/student/questionnaire",
+        payload=QUESTIONNAIRE,
+        csrf=phase5_csrf,
+    )
+    fresh_roadmap = call(
+        checks,
+        phase5_client,
+        "phase5: fresh roadmap generation",
+        "POST",
+        "/api/roadmaps/generate",
+        payload={"career_id": career_id},
+        csrf=phase5_csrf,
+    )
+    fresh_tasks = (fresh_roadmap.get("roadmap") or {}).get("tasks") or []
+    check(
+        checks,
+        "phase5: fresh roadmap has explicit kinds",
+        {"milestone", "practice", "project", "review"}
+        <= {task.get("task_kind") for task in fresh_tasks},
+        {"kinds": sorted({task.get("task_kind") for task in fresh_tasks})},
+    )
+    check(
+        checks,
+        "phase5: fresh roadmap explains levels",
+        any("Suggested level:" in (task.get("description") or "") for task in fresh_tasks),
+    )
+
     admin_client, admin_csrf = login(app, admin_email, privileged_password, checks, "admin")
     admin_me = call(checks, admin_client, "admin: me", "GET", "/api/auth/me")
     check(checks, "admin: role", (admin_me.get("user") or {}).get("role") == "admin")
@@ -521,6 +678,120 @@ def main() -> None:
     check(checks, "phase4: summary reports student", (summary.get("summary") or {}).get("students", 0) >= 1)
     call(checks, admin_client, "phase4: institution members", "GET", "/api/admin/institution/members")
     call(checks, admin_client, "phase4: institution activity", "GET", "/api/admin/institution/activity")
+
+    catalogue_date = date.today().isoformat()
+    rejected_future = call(
+        checks,
+        admin_client,
+        "phase5: future verification date rejected",
+        "POST",
+        "/api/admin/careers",
+        expected=400,
+        payload={
+            "name": f"Phase Five Future {stamp}",
+            "slug": f"phase5-future-{stamp}",
+            "category": "Engineering",
+            "last_verified_date": (date.today() + timedelta(days=1)).isoformat(),
+        },
+        csrf=admin_csrf,
+    )
+    check(
+        checks,
+        "phase5: future date error explained",
+        "future" in (rejected_future.get("error") or {}).get("message", "").lower(),
+    )
+    phase5_pathway = call(
+        checks,
+        admin_client,
+        "phase5: create sourced pathway",
+        "POST",
+        "/api/admin/pathways",
+        expected=201,
+        payload={
+            "name": f"Phase Five Staging Pathway {stamp}",
+            "category": "PUC / Higher Secondary",
+            "source_reference": "https://example.edu/staging-pathway",
+            "source_name": "Staging board portal",
+            "source_url": "https://example.edu/staging-pathway",
+            "last_verified_date": catalogue_date,
+            "applicable_conditions": "Science subjects in Class 10",
+        },
+        csrf=admin_csrf,
+    )
+    phase5_pathway_id = (phase5_pathway.get("pathway") or {}).get("id")
+    pathway_record = phase5_pathway.get("pathway") or {}
+    check(
+        checks,
+        "phase5: pathway source metadata returned",
+        pathway_record.get("source_label") == "Indicative · Staging board portal"
+        and pathway_record.get("freshness_label") == "Recently checked"
+        and pathway_record.get("source_url") == "https://example.edu/staging-pathway"
+        and pathway_record.get("applicable_conditions") == "Science subjects in Class 10",
+    )
+    phase5_career = call(
+        checks,
+        admin_client,
+        "phase5: create sourced career",
+        "POST",
+        "/api/admin/careers",
+        expected=201,
+        payload={
+            "name": f"Phase Five Staging Career {stamp}",
+            "slug": f"phase5-staging-{stamp}",
+            "category": "Engineering",
+            "education_pathway_id": phase5_pathway_id,
+            "source_reference": "https://example.edu/staging-career",
+            "source_name": "Staging official source",
+            "source_url": "https://example.edu/staging-career",
+            "last_verified_date": catalogue_date,
+            "applicable_conditions": "Confirm state-specific cut-offs",
+        },
+        csrf=admin_csrf,
+    )
+    phase5_career_id = (phase5_career.get("career") or {}).get("id")
+    career_record = phase5_career.get("career") or {}
+    check(
+        checks,
+        "phase5: career source metadata returned",
+        career_record.get("source_label") == "Indicative · Staging official source"
+        and career_record.get("freshness_label") == "Recently checked"
+        and career_record.get("last_verified_date") == catalogue_date,
+    )
+    if phase5_career_id is not None:
+        call(
+            checks,
+            phase5_client,
+            "phase5: student cannot edit catalogue source",
+            "PATCH",
+            f"/api/admin/careers/{phase5_career_id}",
+            expected=403,
+            payload={"source_name": "Student overwrite"},
+            csrf=phase5_csrf,
+        )
+        with app.app_context():
+            persisted = db.session.get(Career, phase5_career_id)
+            check(
+                checks,
+                "phase5: denied catalogue edit did not persist",
+                persisted is not None and persisted.source_name == "Staging official source",
+            )
+        call(
+            checks,
+            admin_client,
+            "phase5: delete temporary career",
+            "DELETE",
+            f"/api/admin/careers/{phase5_career_id}",
+            csrf=admin_csrf,
+        )
+    if phase5_pathway_id is not None:
+        call(
+            checks,
+            admin_client,
+            "phase5: delete temporary pathway",
+            "DELETE",
+            f"/api/admin/pathways/{phase5_pathway_id}",
+            csrf=admin_csrf,
+        )
 
     invitation_email = f"staging-invite-{stamp}@example.com"
     invitation_body = call(

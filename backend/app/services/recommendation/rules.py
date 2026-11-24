@@ -11,6 +11,13 @@ PRACTICAL_CATEGORIES = {
     "Sports & Fitness", "Agriculture", "Design",
 }
 
+ACADEMIC_CONTEXT_TERMS = {
+    "Science": ("science", "engineering", "technology", "computer", "medical", "health", "biology"),
+    "Commerce": ("commerce", "business", "finance", "account", "management", "entrepreneur"),
+    "Arts / Humanities": ("arts", "humanities", "social", "law", "teaching", "design", "communication"),
+    "Vocational / Skill-based": ("diploma", "iti", "vocational", "skilled", "practical", "trade"),
+}
+
 
 def _as_set(values) -> set[str]:
     return {str(value).strip() for value in (values or []) if str(value).strip()}
@@ -53,6 +60,45 @@ def preference_points(preference: str | None, pathway_category: str | None) -> t
     return 4.0, "This pathway's learning style may differ from your stated preference."
 
 
+def academic_context_points(profile: dict, career) -> tuple[float, str]:
+    """Small, traceable bonus for optional subjects, stream and goals."""
+    stream = profile.get("preferred_stream")
+    subjects = _as_set(profile.get("preferred_subjects"))
+    goals = _as_set(profile.get("career_goals"))
+    pathway_category = career.pathway.category if career.pathway else career.category
+    practical = _is_practical_category(pathway_category)
+    career_text = " ".join(
+        filter(None, [career.name, career.category, pathway_category, career.eligibility])
+    ).lower()
+
+    points = 0.0
+    matches: list[str] = []
+    terms = ACADEMIC_CONTEXT_TERMS.get(stream or "", ())
+    if terms and any(term in career_text for term in terms):
+        points += 2.0
+        matches.append(f"your {stream.lower()} stream")
+    if subjects & {"Mathematics", "Computer Science", "Science"} and any(
+        term in career_text for term in ("technology", "engineering", "computer", "science", "analyst")
+    ):
+        points += 1.0
+        matches.append("your subject choices")
+    if "Build job-ready skills" in goals and practical:
+        points += 1.0
+        matches.append("your goal of building job-ready skills")
+    elif "Choose a higher education route" in goals and not practical:
+        points += 1.0
+        matches.append("your higher-education goal")
+    elif "Prepare for a specific career" in goals:
+        points += 1.0
+        matches.append("your career-focused goal")
+
+    if matches:
+        return min(points, 5.0), "Optional context aligns here: " + ", ".join(matches) + "."
+    if stream or subjects or goals:
+        return 0.0, "Your optional subjects, stream and goals do not add alignment points for this route."
+    return 0.0, "Optional subjects, stream and goals were not supplied; no context points were added."
+
+
 def score_career(profile: dict, career) -> dict:
     profile_interests = _as_set(profile.get("interests"))
     extra = profile.get("additional_interests")
@@ -81,6 +127,7 @@ def score_career(profile: dict, career) -> dict:
         profile.get("learning_preference"),
         career.pathway.category if career.pathway else career.category,
     )
+    context_points, context_reason = academic_context_points(profile, career)
 
     applicability = career.state_applicability or []
     state = profile.get("state")
@@ -103,9 +150,10 @@ def score_career(profile: dict, career) -> dict:
     reasons.append(ac_reason)
     reasons.append(pref_reason)
     reasons.append(state_reason)
+    reasons.append(context_reason)
 
     score = round(
-        interest_points + strength_points + skill_points + ac_points + pref_points + state_points,
+        interest_points + strength_points + skill_points + ac_points + pref_points + state_points + context_points,
         1,
     )
     return {
@@ -122,5 +170,6 @@ def score_career(profile: dict, career) -> dict:
             "academic_alignment": ac_points,
             "learning_preference": pref_points,
             "state_applicability": state_points,
+            "academic_context": context_points,
         },
     }

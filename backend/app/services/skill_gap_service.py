@@ -8,6 +8,24 @@ from app.services.auth_service import log_activity
 
 IMPORTANCE_WEIGHT = {"core": 3, "important": 2, "helpful": 1}
 IMPORTANCE_ORDER = {"core": 0, "important": 1, "helpful": 2}
+SUGGESTED_PROFICIENCY = {"core": "advanced", "important": "intermediate", "helpful": "beginner"}
+PROFICIENCY_ORDER = {"beginner": 0, "intermediate": 1, "advanced": 2}
+
+
+def _why_needed(importance: str) -> str:
+    return {
+        "core": "Core skills appear in most entry routes for this path; build these first.",
+        "important": "Important skills strengthen your readiness for this path after the core basics.",
+        "helpful": "Helpful skills add useful depth but can be learned alongside the main route.",
+    }.get(importance, "This skill is listed in the indicative catalogue requirements.")
+
+
+def _proficiency_step(current: str | None, target: str) -> str | None:
+    if current is None:
+        return None
+    if PROFICIENCY_ORDER.get(current, 0) >= PROFICIENCY_ORDER[target]:
+        return None
+    return f"Move from {current} to {target} with a small practical task."
 
 
 def _normalise(name: str) -> str:
@@ -85,6 +103,7 @@ def analyse_skill_gap(profile, career, persist: bool = True) -> tuple[SkillGapRe
         weight = IMPORTANCE_WEIGHT.get(link.importance, 1)
         total_weight += weight
         owned = student_skills.get(_normalise(name))
+        suggested = SUGGESTED_PROFICIENCY.get(link.importance, "beginner")
         if owned:
             matched_weight += weight
             matching.append(
@@ -93,6 +112,9 @@ def analyse_skill_gap(profile, career, persist: bool = True) -> tuple[SkillGapRe
                     "importance": link.importance,
                     "priority": link.priority,
                     "proficiency": owned.proficiency,
+                    "suggested_proficiency": suggested,
+                    "next_step": _proficiency_step(owned.proficiency, suggested),
+                    "why_needed": _why_needed(link.importance),
                 }
             )
         else:
@@ -101,7 +123,10 @@ def analyse_skill_gap(profile, career, persist: bool = True) -> tuple[SkillGapRe
                 "importance": link.importance,
                 "priority": link.priority,
                 "weight": weight,
+                "suggested_proficiency": suggested,
+                "why_needed": _why_needed(link.importance),
                 "suggestion": f"Build a working understanding of {name} through a short course or guided practice.",
+                "next_step": f"Build a working understanding of {name} through a short course or guided practice.",
             }
             missing.append(item)
             priorities.append(item)
@@ -116,7 +141,10 @@ def analyse_skill_gap(profile, career, persist: bool = True) -> tuple[SkillGapRe
         ],
         "coverage_score": coverage,
         "score_type": "weighted_skill_coverage",
-        "method": "Self-reported skills compared with indicative catalogue requirements (core=3, important=2, helpful=1).",
+        "method": (
+            "Self-reported skills compared with indicative catalogue requirements "
+            "(core=3/advanced, important=2/intermediate, helpful=1/beginner)."
+        ),
         "priorities": priorities,
         "recommended_resources": resources,
         "caveat": "This is a guidance estimate, not an eligibility decision. Verify requirements with the institution or employer.",

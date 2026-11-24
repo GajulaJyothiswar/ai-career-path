@@ -160,6 +160,7 @@ def summary():
     return jsonify(
         {
             "profile_completion": profile.completion_percent(),
+            "missing_guidance_fields": profile.missing_guidance_fields(),
             "onboarding_completed": profile.onboarding_completed,
             "recommendation_count": recommendation_count,
             "latest_recommendation": latest.to_dict() if latest else None,

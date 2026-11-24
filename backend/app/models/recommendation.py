@@ -35,6 +35,8 @@ class Recommendation(TimestampMixin, db.Model):
     alternative_careers = db.Column(db.JSON, nullable=False, default=list)
     required_qualifications = db.Column(db.JSON, nullable=False, default=list)
     skills_needed = db.Column(db.JSON, nullable=False, default=list)
+    score_breakdown = db.Column(db.JSON, nullable=True)
+    explanation_inputs = db.Column(db.JSON, nullable=True)
     model_version = db.Column(db.String(80), nullable=True)
     is_saved = db.Column(db.Boolean, nullable=False, default=False)
 
@@ -62,6 +64,8 @@ class Recommendation(TimestampMixin, db.Model):
             "alternative_careers": self.alternative_careers,
             "required_qualifications": self.required_qualifications,
             "skills_needed": self.skills_needed,
+            "score_breakdown": self.score_breakdown,
+            "explanation_inputs": self.explanation_inputs,
             "model_version": self.model_version,
             "is_saved": self.is_saved,
             "created_at": self.created_at.isoformat() if self.created_at else None,

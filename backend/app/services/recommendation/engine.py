@@ -40,9 +40,86 @@ def _model_reason(probability: float) -> str:
     )
 
 
+def _explanation_inputs(profile_dict: dict) -> dict:
+    """Record which profile signals fed the transparent rule score.
+
+    This is an explanation of inputs, not a claim about real-world accuracy.
+    """
+    labels = {
+        "tenth_percentage": "Class 10 percentage",
+        "education_board": "Education board",
+        "state": "State",
+        "preferred_subjects": "Preferred subjects",
+        "preferred_stream": "Preferred stream",
+        "career_goals": "Career goals",
+        "interests": "Interests",
+        "strengths": "Strengths",
+        "skills": "Existing skills",
+        "learning_preference": "Learning preference",
+    }
+    used: list[str] = []
+    missing: list[str] = []
+    for key, label in labels.items():
+        value = profile_dict.get(key)
+        if value in (None, "", [], ()):
+            missing.append(label)
+        else:
+            used.append(label)
+
+    rich_signals = sum(
+        bool(profile_dict.get(key))
+        for key in (
+            "preferred_subjects", "preferred_stream", "career_goals",
+            "interests", "strengths", "skills", "learning_preference",
+        )
+    )
+    sufficiency = "limited" if rich_signals <= 1 else "partial" if rich_signals < 4 else "rich"
+    return {
+        "used": used,
+        "missing": missing,
+        "data_sufficiency": sufficiency,
+        "note": (
+            "Rule points come only from the profile fields listed as used. "
+            "Missing fields reduce specificity; they are never guessed."
+        ),
+    }
+
+
+def _limited_data_reason(explanation_inputs: dict) -> str | None:
+    if explanation_inputs["data_sufficiency"] != "limited":
+        return None
+    return (
+        "Only limited profile information was supplied, so this shortlist relies mainly on "
+        "indicative catalogue themes and your Class 10 result. Add optional subjects, stream, "
+        "goals, interests, strengths or skills for a more specific explanation."
+    )
+
+
+def _score_breakdown(rule: dict, ml_score: float | None) -> dict:
+    if ml_score is None:
+        return {
+            "scoring_mode": "rules_only",
+            "rule_components": rule["components"],
+            "rule_total": rule["score"],
+            "weights_applied": {"rules": 1.0, "ml": 0.0},
+            "rule_contribution": rule["score"],
+            "ml_contribution": 0.0,
+        }
+    return {
+        "scoring_mode": "hybrid",
+        "rule_components": rule["components"],
+        "rule_total": rule["score"],
+        "weights_applied": {"rules": RULE_WEIGHT, "ml": ML_WEIGHT},
+        "rule_contribution": round(RULE_WEIGHT * rule["score"], 1),
+        "ml_contribution": round(ML_WEIGHT * ml_score, 1),
+    }
+
+
 def generate_recommendations(profile, limit: int = 6) -> tuple[list[Recommendation], bool]:
     """Generate, rank and persist recommendations. Returns (records, ml_available)."""
     profile_dict = profile_to_dict(profile)
+    explanation_inputs = _explanation_inputs(profile_dict)
+    limited_data_reason = _limited_data_reason(explanation_inputs)
     careers = Career.query.filter_by(is_active=True).all()
     if not careers:
         return [], False
@@ -70,6 +147,8 @@ def generate_recommendations(profile, limit: int = 6) -> tuple[list[Recommendati
         )
 
         reasons = list(rule["reasons"][:5])
+        if limited_data_reason:
+            reasons.append(limited_data_reason)
         if probability is not None:
             reasons.append(_model_reason(probability))
 
@@ -87,6 +166,7 @@ def generate_recommendations(profile, limit: int = 6) -> tuple[list[Recommendati
                     f"Education pathway: {career.pathway.name if career.pathway else career.category}",
                 ],
                 "skills_needed": career.required_skill_names(),
+                "score_breakdown": _score_breakdown(rule, ml_score),
             }
         )
 
@@ -122,6 +202,8 @@ def generate_recommendations(profile, limit: int = 6) -> tuple[list[Recommendati
             alternative_careers=alternatives,
             required_qualifications=item["required_qualifications"],
             skills_needed=item["skills_needed"],
+            score_breakdown=item["score_breakdown"],
+            explanation_inputs=explanation_inputs,
             model_version=(
                 "hybrid-rules+ml-v1" if item["ml_probability"] is not None else "rules-only-v1"
             ),

@@ -16,6 +16,7 @@ import {
   toggleRecommendationSaved,
 } from '../../api/recommendations'
 import { canSubmitFeedback } from '../../utils/feedback'
+import { explanationSummary, formatScoreBreakdown } from '../../utils/guidance'
 
 const COLORS = ['#4f5ce0', '#7ce3b5', '#b3c0ff']
 
@@ -48,6 +49,50 @@ function ScoreChart({ record }) {
           </Bar>
         </BarChart>
       </ResponsiveContainer>
+    </div>
+  )
+}
+
+function ScoreBreakdown({ record }) {
+  const rows = formatScoreBreakdown(record)
+  if (rows.length === 0) {
+    return <p className="mt-3 text-xs text-slate-400">Detailed score components are not available for earlier recommendations.</p>
+  }
+  const breakdown = record.score_breakdown
+  return (
+    <div className="mt-3 rounded-xl bg-slate-50 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Score breakdown</p>
+        <span className="text-[10px] font-semibold uppercase text-ink-500">{breakdown.scoring_mode === 'hybrid' ? 'Rules + ML' : 'Rules only'}</span>
+      </div>
+      <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1">
+        {rows.map((row) => (
+          <div key={row.key} className="flex justify-between gap-2 text-xs text-slate-600">
+            <dt>{row.label}</dt>
+            <dd className="font-semibold text-slate-800">{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-2 text-[11px] text-slate-500">
+        Rule contribution {breakdown.rule_contribution} · ML contribution {breakdown.ml_contribution}
+      </p>
+    </div>
+  )
+}
+
+function ExplanationInputs({ record }) {
+  const summary = explanationSummary(record)
+  if (!summary) return null
+  return (
+    <div className="mt-3 rounded-xl border border-slate-100 p-3">
+      <p className="text-xs font-bold uppercase tracking-wide text-slate-500">What informed this score</p>
+      <p className="mt-1 text-xs text-slate-600">
+        {summary.used.length ? `Used: ${summary.used.join(', ')}.` : 'No profile signals were available beyond the catalogue.'}
+      </p>
+      {summary.missing.length > 0 && (
+        <p className="mt-1 text-xs text-slate-500">Not supplied: {summary.missing.join(', ')}.</p>
+      )}
+      <p className="mt-1 text-[11px] text-slate-400">{summary.note}</p>
     </div>
   )
 }
@@ -225,7 +270,10 @@ export default function Recommendations() {
               </div>
 
               <div className="mt-4 grid gap-6 lg:grid-cols-[320px_1fr]">
-                <ScoreChart record={record} />
+                <div>
+                  <ScoreChart record={record} />
+                  <ScoreBreakdown record={record} />
+                </div>
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Why this fits</h3>
                   <ul className="mt-2 space-y-1.5">
@@ -235,6 +283,7 @@ export default function Recommendations() {
                       </li>
                     ))}
                   </ul>
+                  <ExplanationInputs record={record} />
                   <div className="mt-4 grid gap-4 sm:grid-cols-2">
                     <div>
                       <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Skills needed</p>

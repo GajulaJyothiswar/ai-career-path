@@ -48,6 +48,7 @@ def _add_task(
     priority: str,
     resource: LearningResource | None = None,
     skill_id: int | None = None,
+    task_kind: str = "practice",
 ) -> None:
     db.session.add(
         RoadmapTask(
@@ -60,6 +61,7 @@ def _add_task(
             resource_id=resource.id if resource else None,
             estimated_duration=_duration(resource),
             priority=priority,
+            task_kind=task_kind,
             status="pending",
         )
     )
@@ -97,6 +99,7 @@ def generate_roadmap(profile, career) -> tuple[LearningRoadmap, bool]:
         f"Indicative route: {career.pathway.name if career.pathway else career.category}. "
         f"{career.eligibility or 'Verify requirements with the institution.'}",
         "high",
+        task_kind="milestone",
     )
 
     _, analysis = analyse_skill_gap(profile, career, persist=True)
@@ -119,7 +122,8 @@ def generate_roadmap(profile, career) -> tuple[LearningRoadmap, bool]:
                 f"Learn {name}",
                 (
                     f"{item['suggestion']} "
-                    f"Importance: {item['importance']}."
+                    f"{item.get('why_needed', '')} "
+                    f"Suggested level: {item.get('suggested_proficiency', 'beginner')}."
                 ),
                 IMPORTANCE_PRIORITY.get(item["importance"], "low"),
                 resource=resource,
@@ -127,6 +131,7 @@ def generate_roadmap(profile, career) -> tuple[LearningRoadmap, bool]:
                     (link.skill_id for link in career.required_skills if link.skill and link.skill.name == name),
                     None,
                 ),
+                task_kind="practice",
             )
             order += 1
 
@@ -143,6 +148,7 @@ def generate_roadmap(profile, career) -> tuple[LearningRoadmap, bool]:
                 IMPORTANCE_PRIORITY.get(link.importance, "low"),
                 resource=_pick_resource(career, link.skill.name),
                 skill_id=link.skill_id,
+                task_kind="project",
             )
             order += 1
 
@@ -154,6 +160,7 @@ def generate_roadmap(profile, career) -> tuple[LearningRoadmap, bool]:
             "Review the career's core skill list",
             "You already reported all listed skills. Review the catalogue details and choose a practical project to demonstrate them.",
             "medium",
+            task_kind="resource",
         )
         order += 1
 
@@ -164,6 +171,7 @@ def generate_roadmap(profile, career) -> tuple[LearningRoadmap, bool]:
         "Review progress with a counsellor or mentor",
         "Discuss your interests, budget and location preferences before choosing a course or institution.",
         "medium",
+        task_kind="review",
     )
 
     log_activity(profile.user_id, "roadmap_generated", {"career_id": career.id})

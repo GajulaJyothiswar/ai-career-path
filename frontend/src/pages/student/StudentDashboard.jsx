@@ -7,6 +7,7 @@ import Spinner from '../../components/ui/Spinner'
 import { getSummary } from '../../api/student'
 import { getRoadmaps } from '../../api/learning'
 import { useAuth } from '../../context/AuthContext'
+import { guidanceGapText } from '../../utils/guidance'
 
 const quickLinks = [
   { to: '/student/questionnaire', title: 'Questionnaire', text: 'Tell us about your interests, strengths and preferences.', icon: Sparkles },
@@ -68,6 +69,18 @@ export default function StudentDashboard() {
             <h2 className="text-base font-bold text-amber-900">Finish your questionnaire first</h2>
             <p className="mt-1 text-sm text-amber-800">Recommendations become available once your profile is complete.</p>
             <Button className="mt-4" to="/student/questionnaire">Complete questionnaire</Button>
+          </Card>
+        </div>
+      )}
+
+      {summary.onboarding_completed && guidanceGapText(summary.missing_guidance_fields) && (
+        <div className="mt-6">
+          <Card className="border-ink-100 bg-ink-50/60">
+            <h2 className="text-base font-bold text-ink-800">Make your explanations more specific</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              {guidanceGapText(summary.missing_guidance_fields)} These answers are optional; your existing recommendations stay available.
+            </p>
+            <Button variant="secondary" className="mt-3" to="/student/questionnaire">Update questionnaire</Button>
           </Card>
         </div>
       )}

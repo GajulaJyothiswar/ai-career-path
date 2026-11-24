@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from sqlalchemy import false as sa_false
+
 from app.extensions import db
 
 from .base import TimestampMixin, student_interests, student_strengths
@@ -25,6 +27,13 @@ class StudentProfile(TimestampMixin, db.Model):
     tenth_percentage = db.Column(db.Numeric(5, 2), nullable=True)
     education_board = db.Column(db.String(120), nullable=True, index=True)
     school_type = db.Column(db.String(80), nullable=True)
+    preferred_subjects = db.Column(db.JSON, nullable=True)
+    preferred_stream = db.Column(db.String(80), nullable=True)
+    career_goals = db.Column(db.JSON, nullable=True)
+    # No file is uploaded or stored. This records the student's explicit choice
+    # and an optional note only.
+    marksheet_upload_consent = db.Column(db.Boolean, nullable=False, default=False, server_default=sa_false())
+    marksheet_note = db.Column(db.Text, nullable=True)
 
     # Step 4-6: interests, strengths and skills are stored via associations/tables.
     additional_interests = db.Column(db.Text, nullable=True)
@@ -112,6 +121,23 @@ class StudentProfile(TimestampMixin, db.Model):
         ]
         return round(sum(1 for value in fields if value) / len(fields) * 100)
 
+    def missing_guidance_fields(self) -> list[str]:
+        """Optional inputs that would make explanations more specific."""
+        missing = []
+        if not self.preferred_subjects:
+            missing.append("preferred_subjects")
+        if not self.preferred_stream:
+            missing.append("preferred_stream")
+        if not self.career_goals:
+            missing.append("career_goals")
+        if not self.interests:
+            missing.append("interests")
+        if not self.strengths:
+            missing.append("strengths")
+        if not self.student_skills:
+            missing.append("skills")
+        return missing
+
     def to_dict(self, include_user: bool = False) -> dict:
         data = {
             "id": self.id,
@@ -122,6 +148,12 @@ class StudentProfile(TimestampMixin, db.Model):
             "tenth_percentage": float(self.tenth_percentage) if self.tenth_percentage else None,
             "education_board": self.education_board,
             "school_type": self.school_type,
+            "preferred_subjects": self.preferred_subjects or [],
+            "preferred_stream": self.preferred_stream,
+            "career_goals": self.career_goals or [],
+            "marksheet_upload_consent": bool(self.marksheet_upload_consent),
+            "marksheet_note": self.marksheet_note,
+            "missing_guidance_fields": self.missing_guidance_fields(),
             "additional_interests": self.additional_interests,
             "learning_preference": self.learning_preference,
             "higher_education_interest": self.higher_education_interest,

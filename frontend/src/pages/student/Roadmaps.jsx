@@ -8,6 +8,7 @@ import PageHeader from '../../components/ui/PageHeader'
 import Spinner from '../../components/ui/Spinner'
 import { getCareers } from '../../api/careers'
 import { generateRoadmap, getRoadmaps, updateRoadmapStatus, updateRoadmapTask } from '../../api/learning'
+import { taskKindLabel } from '../../utils/guidance'
 
 const STAGE_NAMES = {
   1: 'Check the route',
@@ -189,9 +190,14 @@ export default function Roadmaps() {
                             </p>
                           )}
                         </div>
-                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${task.priority === 'high' ? 'bg-rose-50 text-rose-700' : task.priority === 'medium' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>
-                          {task.priority}
-                        </span>
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${task.priority === 'high' ? 'bg-rose-50 text-rose-700' : task.priority === 'medium' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>
+                            {task.priority}
+                          </span>
+                          <span className="rounded-full bg-ink-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-ink-600">
+                            {taskKindLabel(task.task_kind)}
+                          </span>
+                        </div>
                       </div>
                       <div className="mt-3 flex flex-wrap items-center gap-3">
                         <select

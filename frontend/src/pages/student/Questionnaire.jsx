@@ -29,6 +29,11 @@ const emptyForm = {
   tenth_percentage: '',
   education_board: '',
   school_type: '',
+  preferred_subjects: [],
+  preferred_stream: '',
+  career_goals: [],
+  marksheet_upload_consent: false,
+  marksheet_note: '',
   interests: [],
   additional_interests: '',
   strengths: [],
@@ -68,6 +73,11 @@ export default function Questionnaire() {
           tenth_percentage: profile.tenth_percentage ?? '',
           education_board: profile.education_board ?? '',
           school_type: profile.school_type ?? '',
+          preferred_subjects: profile.preferred_subjects || [],
+          preferred_stream: profile.preferred_stream ?? '',
+          career_goals: profile.career_goals || [],
+          marksheet_upload_consent: Boolean(profile.marksheet_upload_consent),
+          marksheet_note: profile.marksheet_note ?? '',
           interests: profile.interests || [],
           additional_interests: profile.additional_interests ?? '',
           strengths: profile.strengths || [],
@@ -209,23 +219,56 @@ export default function Questionnaire() {
             )}
 
             {step === 1 && (
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Class 10 total percentage" htmlFor="percentage" error={errors.tenth_percentage} hint="Overall percentage only — no subject-wise marks needed.">
-                  <input id="percentage" type="number" step="0.01" min="0" max="100" className={selectClass} value={form.tenth_percentage} onChange={(e) => setField('tenth_percentage', e.target.value)} placeholder="e.g. 82.5" />
-                </Field>
-                <Field label="Education board" htmlFor="board" error={errors.education_board} hint="Optional">
-                  <select id="board" className={selectClass} value={form.education_board} onChange={(e) => setField('education_board', e.target.value)}>
-                    <option value="">Select your board</option>
-                    {options.boards.map((board) => <option key={board}>{board}</option>)}
-                  </select>
-                </Field>
-                <Field label="School type" htmlFor="school" hint="Optional">
-                  <select id="school" className={selectClass} value={form.school_type} onChange={(e) => setField('school_type', e.target.value)}>
-                    <option value="">Prefer not to say</option>
-                    {options.school_types.map((type) => <option key={type}>{type}</option>)}
-                  </select>
-                </Field>
-                <div className="rounded-xl bg-ink-50 p-4 text-sm text-ink-800 sm:col-span-2">
+              <div className="space-y-5">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Class 10 total percentage" htmlFor="percentage" error={errors.tenth_percentage} hint="The only required academic answer.">
+                    <input id="percentage" type="number" step="0.01" min="0" max="100" className={selectClass} value={form.tenth_percentage} onChange={(e) => setField('tenth_percentage', e.target.value)} placeholder="e.g. 82.5" />
+                  </Field>
+                  <Field label="Education board" htmlFor="board" hint="Optional">
+                    <select id="board" className={selectClass} value={form.education_board} onChange={(e) => setField('education_board', e.target.value)}>
+                      <option value="">Select your board</option>
+                      {options.boards.map((board) => <option key={board}>{board}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="School type" htmlFor="school" hint="Optional">
+                    <select id="school" className={selectClass} value={form.school_type} onChange={(e) => setField('school_type', e.target.value)}>
+                      <option value="">Prefer not to say</option>
+                      {options.school_types.map((type) => <option key={type}>{type}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Intended stream" htmlFor="stream" hint="Optional">
+                    <select id="stream" className={selectClass} value={form.preferred_stream} onChange={(e) => setField('preferred_stream', e.target.value)}>
+                      <option value="">Not sure yet</option>
+                      {(options.streams || []).map((stream) => <option key={stream}>{stream}</option>)}
+                    </select>
+                  </Field>
+                </div>
+
+                <div>
+                  <p className="mb-2 text-sm font-semibold text-slate-700">Subjects you enjoy <span className="font-normal text-slate-400">(optional)</span></p>
+                  <ChipSelect label="Preferred subjects" options={options.subjects || []} selected={form.preferred_subjects} onChange={(value) => setField('preferred_subjects', value)} />
+                </div>
+                <div>
+                  <p className="mb-2 text-sm font-semibold text-slate-700">What are you aiming for? <span className="font-normal text-slate-400">(optional)</span></p>
+                  <ChipSelect label="Career goals" options={options.career_goals || []} selected={form.career_goals} onChange={(value) => setField('career_goals', value)} />
+                </div>
+
+                <div className="rounded-xl border border-slate-200 p-4">
+                  <label className="flex items-start gap-2 text-sm text-slate-700">
+                    <input type="checkbox" className="mt-0.5" checked={form.marksheet_upload_consent} onChange={(e) => setField('marksheet_upload_consent', e.target.checked)} />
+                    <span>
+                      I may want to provide marksheet details later.
+                      <span className="mt-1 block text-xs text-slate-500">This records your preference only. No file is uploaded or stored in this phase, and your questionnaire still works if you leave it unticked.</span>
+                    </span>
+                  </label>
+                  <div className="mt-3">
+                    <Field label="Optional note about your academics" htmlFor="marksheet-note" hint="Do not enter full marks, roll numbers or document IDs.">
+                      <input id="marksheet-note" className={selectClass} value={form.marksheet_note} onChange={(e) => setField('marksheet_note', e.target.value)} placeholder="e.g. Science stream with PCM" maxLength={500} />
+                    </Field>
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-ink-50 p-4 text-sm text-ink-800">
                   <strong>Board differences:</strong> syllabus, subject combinations and eligibility can differ by state and year.
                   Treat recommendations as indicative and verify details with your board or institution.
                 </div>

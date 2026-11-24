@@ -128,50 +128,50 @@
 ## Phase 5 — Complete career guidance, AI/ML and student experience
 
 ### Assessment and profile
-- [ ] Review existing questionnaire and profile fields.
-- [ ] Extend assessment to cover boards, states, subjects, streams, goals and learning preferences.
-- [ ] Keep marksheet upload optional.
-- [ ] Add clear validation and minimal data collection.
-- [ ] Test assessment flows.
+- [x] Reviewed existing questionnaire and profile fields.
+- [x] Extended assessment with optional subjects, streams and career goals; boards, states and learning preferences were already present.
+- [x] Kept marksheet handling optional: explicit boolean preference and optional note only, no file upload or storage.
+- [x] Added curated-option validation, explicit boolean validation, text limits and percentage-only finalisation.
+- [x] Tested minimal, rich and invalid assessment payloads through the API.
 
 ### Recommendation engine
-- [ ] Review existing hybrid/rule/ML engine and evaluation evidence.
-- [ ] Improve explainable scoring without replacing working logic unnecessarily.
-- [ ] Add transparent fallback for insufficient data.
-- [ ] Store/display explanation inputs and scores.
-- [ ] Never fabricate model metrics or validation claims.
+- [x] Reviewed hybrid/rule/ML engine and retained the existing calibrated-model evidence with its synthetic-data caveat.
+- [x] Added traceable rule components and a capped optional-context component without retraining or replacing the engine.
+- [x] Added an explicit limited-data reason when few optional signals are supplied.
+- [x] Stored and displayed `score_breakdown` and `explanation_inputs`; older rows remain readable with null values.
+- [x] Did not fabricate model metrics, real-world accuracy or validation claims.
 
 ### Skill-gap and roadmap
-- [ ] Improve beginner/intermediate/advanced comparison.
-- [ ] Explain why each skill is needed.
-- [ ] Add roadmap stages, milestones, practice, projects and resources.
-- [ ] Preserve progress on regeneration.
-- [ ] Allow counsellor review/update where authorized.
+- [x] Added suggested proficiency levels: core = advanced, important = intermediate, helpful = beginner.
+- [x] Added `why_needed` and `next_step` explanations to matching and missing skills.
+- [x] Added explicit roadmap task kinds: milestone, practice, project, resource and review.
+- [x] Preserved existing roadmap idempotency and completed-task progress on regeneration.
+- [x] Preserved existing authorised counsellor review/update workflows without weakening assignment checks.
 
 ### India-wide catalogue
-- [ ] Extend career/course/pathway/eligibility catalogue.
-- [ ] Add source name, source URL, last-verified date and applicable conditions.
-- [ ] Label unverified/outdated records clearly.
-- [ ] Keep catalogue separate from student-specific data.
-- [ ] Do not invent admission criteria, cutoffs or dates.
+- [x] Retained the existing career/course/pathway/eligibility catalogue and added structured source metadata.
+- [x] Added source name, source URL, last-verified date and applicable conditions to pathways, careers, courses and resources.
+- [x] Added indicative/admin-verified labels and freshness labels derived only from explicit verification dates.
+- [x] Kept catalogue records separate from student-specific data and tenant state.
+- [x] Retained indicative caveats; no admission cutoffs, criteria or dates were invented.
 
 ### Student dashboard and frontend
-- [ ] Show profile completion, assessment status, recommendations, explanations, skill gaps, roadmap, progress and guidance.
-- [ ] Improve responsive/accessible UI.
-- [ ] Remove placeholder pages/fake buttons in completed workflows.
-- [ ] Add frontend tests.
+- [x] Showed assessment status, optional-guidance prompts, recommendation explanations, skill-gap reasons, roadmap task kinds and progress.
+- [x] Preserved the responsive layout and added labelled/hinted controls; a dedicated accessibility audit remains Phase 6 work.
+- [x] Confirmed completed workflows use live APIs; only an unused `RoleHome.jsx` placeholder remains outside routing.
+- [x] Added pure helper tests and ran the frontend suite plus production build.
 
 ### Admin management
-- [ ] Add catalogue management tools for authorized platform admins.
-- [ ] Add audit logs for privileged operations.
-- [ ] Test authorization on all privileged operations.
+- [x] Extended authorised admin catalogue forms with source metadata fields and labels.
+- [x] Retained activity logging for catalogue create/update/delete operations.
+- [x] Tested admin-only access, student denial and transactional rejection of invalid source dates/URLs.
 
 ### Tests and evidence
-- [ ] Backend/ML tests.
-- [ ] Frontend tests and production build.
-- [ ] Staging verification.
-- [ ] Security tests.
-- [ ] Commit Phase 5 and produce report.
+- [x] Backend/ML and Phase 5 service/API tests.
+- [x] Frontend tests and production build.
+- [x] PostgreSQL staging workflow with Phase 5 checks.
+- [x] PostgreSQL RLS/security harness.
+- [x] Commit Phase 5 and produce report.
 
 ---
 

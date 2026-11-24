@@ -43,6 +43,13 @@ const IMPORTANCE_OPTIONS = [
   { value: 'helpful', label: 'Helpful' },
 ]
 
+const SOURCE_FIELDS = [
+  { key: 'source_name', label: 'Source name' },
+  { key: 'source_url', label: 'Source URL (http/https)', type: 'url' },
+  { key: 'last_verified_date', label: 'Last verified date', type: 'date' },
+  { key: 'applicable_conditions', label: 'Applicable conditions', type: 'textarea' },
+]
+
 const GENERIC_SECTIONS = {
   pathways: {
     label: 'career pathway',
@@ -56,6 +63,7 @@ const GENERIC_SECTIONS = {
       { key: 'eligibility', label: 'Eligibility', type: 'textarea' },
       { key: 'state_applicability', label: 'State applicability (comma separated)', type: 'states' },
       { key: 'source_reference', label: 'Source reference' },
+      ...SOURCE_FIELDS,
       { key: 'verification_status', label: 'Verification', type: 'select', options: STATUS_OPTIONS },
       { key: 'is_active', label: 'Active in catalogue', type: 'checkbox' },
     ],
@@ -77,6 +85,7 @@ const GENERIC_SECTIONS = {
       { key: 'duration', label: 'Duration' },
       { key: 'state_applicability', label: 'State applicability (comma separated)', type: 'states' },
       { key: 'source_reference', label: 'Source reference' },
+      ...SOURCE_FIELDS,
       { key: 'verification_status', label: 'Verification', type: 'select', options: STATUS_OPTIONS },
       { key: 'is_active', label: 'Active in catalogue', type: 'checkbox' },
     ],
@@ -112,6 +121,7 @@ const GENERIC_SECTIONS = {
       { key: 'cost_type', label: 'Cost type' },
       { key: 'language', label: 'Language' },
       { key: 'source_reference', label: 'Source reference' },
+      ...SOURCE_FIELDS,
       { key: 'verification_status', label: 'Verification', type: 'select', options: STATUS_OPTIONS },
       { key: 'is_active', label: 'Active', type: 'checkbox' },
     ],
@@ -212,7 +222,7 @@ function FieldControl({ field, value, options, onChange }) {
       <input
         id={`catalogue-${field.key}`}
         className={inputClass}
-        type={field.type === 'number' ? 'number' : 'text'}
+        type={field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : field.type === 'url' ? 'url' : 'text'}
         min={field.type === 'number' ? 0 : undefined}
         value={value ?? ''}
         onChange={(event) => onChange(event.target.value)}
@@ -290,7 +300,8 @@ function GenericCatalogue({ sectionId, options, onMessage, onError, onChanged })
               <button type="button" className="min-w-0 text-left" onClick={() => selectItem(item)}>
                 <span className="block truncate text-sm font-semibold text-slate-800">{item[config.nameKey]}</span>
                 <span className="block text-xs text-slate-500">
-                  {item.category || item.resource_type || item.verification_status || 'Catalogue record'}
+                  {item.source_label || item.verification_label || item.verification_status || 'Catalogue record'}
+                  {item.freshness_label ? ` · ${item.freshness_label}` : ''}
                   {item.is_active === false ? ' · inactive' : ''}
                 </span>
               </button>
@@ -333,6 +344,7 @@ const CAREER_FIELDS = [
   { key: 'education_pathway_id', label: 'Pathway', type: 'select', optionsKey: 'pathways', optionLabel: 'name', numeric: true, allowEmpty: true },
   { key: 'state_applicability', label: 'State applicability (comma separated)', type: 'states' },
   { key: 'source_reference', label: 'Source reference' },
+  ...SOURCE_FIELDS,
   { key: 'verification_status', label: 'Verification', type: 'select', options: STATUS_OPTIONS },
   { key: 'is_active', label: 'Active in catalogue', type: 'checkbox' },
 ]
@@ -455,7 +467,11 @@ function CareerCatalogue({ options, onMessage, onError, onChanged }) {
             <div key={career.id} className={`flex items-center justify-between gap-2 rounded-xl border p-3 ${selectedId === career.id ? 'border-ink-300 bg-ink-50' : 'border-slate-100'}`}>
               <button type="button" className="min-w-0 text-left" onClick={() => selectCareer(career)}>
                 <span className="block truncate text-sm font-semibold text-slate-800">{career.name}</span>
-                <span className="block text-xs text-slate-500">{career.category} · {career.verification_status}{career.is_active === false ? ' · inactive' : ''}</span>
+                <span className="block text-xs text-slate-500">
+                  {career.source_label || career.verification_label || career.verification_status}
+                  {career.freshness_label ? ` · ${career.freshness_label}` : ''}
+                  {career.is_active === false ? ' · inactive' : ''}
+                </span>
               </button>
               <Button variant="ghost" className="px-2 py-1 text-xs" disabled={busy} onClick={() => removeCareer(career)}>Delete</Button>
             </div>

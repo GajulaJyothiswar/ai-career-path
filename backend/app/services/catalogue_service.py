@@ -32,6 +32,7 @@ from app.utils.validators import (
     clean_text,
     validate_choice,
     validate_non_negative_int,
+    validate_optional_date,
     validate_slug,
     validate_source_reference,
     validate_state_applicability,
@@ -40,6 +41,7 @@ from app.utils.validators import (
 
 VERIFICATION_STATUSES = {"indicative", "verified"}
 IMPORTANCE_CHOICES = {"core", "important", "helpful"}
+SOURCE_TEXT_LIMITS = {"source_name": 150, "applicable_conditions": 2000}
 
 
 def _get_or_404(model, object_id: int):
@@ -132,6 +134,29 @@ def _verification(payload: dict, current_status: str | None, current_source: str
     return status, source
 
 
+def _source_metadata_values(payload: dict) -> dict:
+    """Validate optional source metadata before any catalogue row is changed."""
+    values: dict = {}
+    if "source_name" in payload:
+        values["source_name"] = _text(payload, "source_name", SOURCE_TEXT_LIMITS["source_name"])
+    if "source_url" in payload:
+        values["source_url"] = validate_url(payload.get("source_url"), "source_url")
+    if "last_verified_date" in payload:
+        values["last_verified_date"] = validate_optional_date(
+            payload.get("last_verified_date"), "last_verified_date"
+        )
+    if "applicable_conditions" in payload:
+        values["applicable_conditions"] = _text(
+            payload, "applicable_conditions", SOURCE_TEXT_LIMITS["applicable_conditions"]
+        )
+    return values
+
+
+def _apply_source_metadata(item, payload: dict) -> None:
+    for key, value in _source_metadata_values(payload).items():
+        setattr(item, key, value)
+
+
 def _commit_and_log(user_id: int, action: str, details: dict) -> None:
     db.session.commit()
     log_activity(user_id, action, details)
@@ -171,6 +196,7 @@ def create_pathway(payload: dict, user_id: int) -> EducationPathway:
         source_reference=source,
         verification_status=status,
         is_active=_flag(payload, "is_active", True),
+        **_source_metadata_values(payload),
     )
     db.session.add(item)
     db.session.flush()
@@ -195,6 +221,7 @@ def update_pathway(item: EducationPathway, payload: dict, user_id: int) -> Educa
     )
     if "is_active" in payload:
         item.is_active = _flag(payload, "is_active", item.is_active)
+    _apply_source_metadata(item, payload)
     _commit_and_log(user_id, "catalogue_pathway_updated", {"pathway_id": item.id})
     return item
 
@@ -266,6 +293,7 @@ def create_career(payload: dict, user_id: int) -> Career:
         verification_status=status,
         is_active=_flag(payload, "is_active", True),
         last_updated=date.today(),
+        **_source_metadata_values(payload),
     )
     db.session.add(item)
     db.session.flush()
@@ -297,6 +325,7 @@ def update_career(item: Career, payload: dict, user_id: int) -> Career:
     )
     if "is_active" in payload:
         item.is_active = _flag(payload, "is_active", item.is_active)
+    _apply_source_metadata(item, payload)
     _apply_career_scoring_fields(item, payload)
     item.last_updated = date.today()
     _commit_and_log(user_id, "career_updated", {"career_id": item.id})
@@ -316,7 +345,10 @@ def delete_career(item: Career, user_id: int) -> None:
 
 def update_eligibility(item: Career, payload: dict, user_id: int) -> Career:
     """Update only the eligibility/source fields for a career."""
-    allowed = {"eligibility", "state_applicability", "source_reference", "verification_status", "duration"}
+    allowed = {
+        "eligibility", "state_applicability", "source_reference", "verification_status",
+        "duration", "source_name", "source_url", "last_verified_date", "applicable_conditions",
+    }
     unsupported = set(payload) - allowed
     if unsupported:
         raise ApiError(f"Unsupported eligibility field(s): {', '.join(sorted(unsupported))}.", 400, "validation_error")
@@ -329,6 +361,7 @@ def update_eligibility(item: Career, payload: dict, user_id: int) -> Career:
     item.verification_status, item.source_reference = _verification(
         payload, item.verification_status, item.source_reference
     )
+    _apply_source_metadata(item, payload)
     item.last_updated = date.today()
     _commit_and_log(user_id, "career_eligibility_updated", {"career_id": item.id})
     return item
@@ -413,6 +446,7 @@ def create_course(payload: dict, user_id: int) -> Course:
         source_reference=source,
         verification_status=status,
         is_active=_flag(payload, "is_active", True),
+        **_source_metadata_values(payload),
     )
     db.session.add(item)
     db.session.flush()
@@ -438,6 +472,7 @@ def update_course(item: Course, payload: dict, user_id: int) -> Course:
     )
     if "is_active" in payload:
         item.is_active = _flag(payload, "is_active", item.is_active)
+    _apply_source_metadata(item, payload)
     _commit_and_log(user_id, "catalogue_course_updated", {"course_id": item.id})
     return item
 
@@ -506,6 +541,7 @@ def create_resource(payload: dict, user_id: int) -> LearningResource:
         is_active=_flag(payload, "is_active", True),
         source_reference=source,
         verification_status=status,
+        **_source_metadata_values(payload),
     )
     db.session.add(item)
     db.session.flush()
@@ -531,6 +567,7 @@ def update_resource(item: LearningResource, payload: dict, user_id: int) -> Lear
     )
     if "is_active" in payload:
         item.is_active = _flag(payload, "is_active", item.is_active)
+    _apply_source_metadata(item, payload)
     _commit_and_log(user_id, "catalogue_resource_updated", {"resource_id": item.id})
     return item
 

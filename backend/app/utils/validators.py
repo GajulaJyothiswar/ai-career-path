@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from urllib.parse import urlparse
 
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
@@ -153,6 +154,23 @@ def validate_state_applicability(value) -> list[str] | None:
     if len(states) > 40 or any(len(state) > 120 for state in states):
         raise ApiError("state_applicability contains too many or overly long entries.", 400, "validation_error")
     return sorted(dict.fromkeys(states))
+
+
+def validate_optional_date(value, field: str = "date") -> date | None:
+    """Validate an optional ISO date; an empty value clears the field."""
+    from .errors import ApiError
+
+    if value in (None, ""):
+        return None
+    if not isinstance(value, str):
+        raise ApiError(f"{field} must be a YYYY-MM-DD date.", 400, "validation_error")
+    try:
+        parsed = date.fromisoformat(value.strip())
+    except ValueError:
+        raise ApiError(f"{field} must be a YYYY-MM-DD date.", 400, "validation_error")
+    if parsed > date.today():
+        raise ApiError(f"{field} cannot be in the future.", 400, "validation_error")
+    return parsed
 
 
 def validate_source_reference(value, verification_status: str, existing: str | None) -> str | None:

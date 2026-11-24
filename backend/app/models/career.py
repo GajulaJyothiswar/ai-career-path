@@ -8,6 +8,7 @@ from .base import (
     TimestampMixin,
     career_interests,
     career_strengths,
+    source_metadata,
     verification_label,
     verification_note,
 )
@@ -24,6 +25,10 @@ class EducationPathway(TimestampMixin, db.Model):
     eligibility = db.Column(db.Text, nullable=True)
     state_applicability = db.Column(db.JSON, nullable=True)
     source_reference = db.Column(db.Text, nullable=True)
+    source_name = db.Column(db.String(150), nullable=True)
+    source_url = db.Column(db.String(500), nullable=True)
+    last_verified_date = db.Column(db.Date, nullable=True)
+    applicable_conditions = db.Column(db.Text, nullable=True)
     verification_status = db.Column(db.String(30), nullable=False, default="indicative")
     is_active = db.Column(db.Boolean, nullable=False, default=True)
 
@@ -44,6 +49,7 @@ class EducationPathway(TimestampMixin, db.Model):
             "verification_status": self.verification_status,
             "verification_label": verification_label(self.verification_status),
             "verification_note": verification_note(self.verification_status),
+            **source_metadata(self),
         }
 
 
@@ -79,6 +85,10 @@ class Career(TimestampMixin, db.Model):
     duration = db.Column(db.String(100), nullable=True)
     state_applicability = db.Column(db.JSON, nullable=True)
     source_reference = db.Column(db.Text, nullable=True)
+    source_name = db.Column(db.String(150), nullable=True)
+    source_url = db.Column(db.String(500), nullable=True)
+    last_verified_date = db.Column(db.Date, nullable=True)
+    applicable_conditions = db.Column(db.Text, nullable=True)
     verification_status = db.Column(db.String(30), nullable=False, default="indicative")
     last_updated = db.Column(db.Date, nullable=True)
     is_active = db.Column(db.Boolean, nullable=False, default=True, index=True)
@@ -129,6 +139,7 @@ class Career(TimestampMixin, db.Model):
             "verification_label": verification_label(self.verification_status),
             "verification_note": verification_note(self.verification_status),
             "state_applicability": self.state_applicability,
+            **source_metadata(self),
         }
         if include_details:
             data.update(
@@ -173,6 +184,10 @@ class Course(TimestampMixin, db.Model):
     duration = db.Column(db.String(100), nullable=True)
     state_applicability = db.Column(db.JSON, nullable=True)
     source_reference = db.Column(db.Text, nullable=True)
+    source_name = db.Column(db.String(150), nullable=True)
+    source_url = db.Column(db.String(500), nullable=True)
+    last_verified_date = db.Column(db.Date, nullable=True)
+    applicable_conditions = db.Column(db.Text, nullable=True)
     verification_status = db.Column(db.String(30), nullable=False, default="indicative")
     is_active = db.Column(db.Boolean, nullable=False, default=True)
 
@@ -193,6 +208,7 @@ class Course(TimestampMixin, db.Model):
             "verification_status": self.verification_status,
             "verification_label": verification_label(self.verification_status),
             "verification_note": verification_note(self.verification_status),
+            **source_metadata(self),
         }
 
 
@@ -252,6 +268,10 @@ class LearningResource(TimestampMixin, db.Model):
     language = db.Column(db.String(60), nullable=True, default="English")
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     source_reference = db.Column(db.Text, nullable=True)
+    source_name = db.Column(db.String(150), nullable=True)
+    source_url = db.Column(db.String(500), nullable=True)
+    last_verified_date = db.Column(db.Date, nullable=True)
+    applicable_conditions = db.Column(db.Text, nullable=True)
     verification_status = db.Column(db.String(30), nullable=False, default="indicative")
 
     skill = db.relationship("Skill", backref="resources")
@@ -273,4 +293,5 @@ class LearningResource(TimestampMixin, db.Model):
             "verification_status": self.verification_status,
             "verification_label": verification_label(self.verification_status),
             "verification_note": verification_note(self.verification_status),
+            **source_metadata(self),
         }

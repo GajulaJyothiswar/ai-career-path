@@ -22,6 +22,10 @@ function SkillList({ items, tone }) {
             <span className="font-medium">{item.name}</span>
             <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] uppercase text-slate-500">{item.importance}</span>
             {item.proficiency && <span className="ml-2 text-xs text-slate-400">self-reported: {item.proficiency}</span>}
+            {item.suggested_proficiency && <span className="ml-2 text-xs text-slate-400">suggested: {item.suggested_proficiency}</span>}
+            {item.why_needed && <span className="mt-1 block text-xs leading-relaxed text-slate-500">{item.why_needed}</span>}
+            {item.next_step && <span className="mt-1 block text-xs font-medium text-ink-600">{item.next_step}</span>}
+            {tone === 'missing' && item.suggestion && <span className="mt-1 block text-xs leading-relaxed text-slate-500">{item.suggestion}</span>}
           </span>
         </li>
       ))}
@@ -73,7 +77,7 @@ export default function SkillGap() {
     <div>
       <PageHeader
         title="Skill-gap analysis"
-        subtitle="Compare your self-reported skills with the indicative requirements for a career. Coverage is weighted: core = 3, important = 2, helpful = 1."
+        subtitle="Compare your self-reported skills with indicative requirements. Coverage is weighted: core = 3 (advanced), important = 2 (intermediate), helpful = 1 (beginner)."
       />
 
       <Card>
@@ -143,6 +147,7 @@ export default function SkillGap() {
                       {resource.title}<ExternalLink size={14} className="mt-0.5 shrink-0" />
                     </span>
                     <span className="mt-1 block text-xs text-slate-500">{resource.provider} · {resource.duration_hours ? `${resource.duration_hours} hours` : 'self-paced'}</span>
+                    <span className="mt-1 block text-[11px] text-slate-400">{resource.source_label || resource.verification_label} · {resource.freshness_label || 'Not dated'}</span>
                   </a>
                 )) : <p className="text-sm text-slate-500">No resources listed for this career yet.</p>}
               </div>

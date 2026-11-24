@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from app.extensions import db
 
@@ -27,6 +27,56 @@ def verification_note(status: str | None) -> str:
         "Indicative guidance only. Verify current eligibility and availability "
         "with the institution or official portal."
     )
+
+
+def source_label(record) -> str:
+    """Student-facing source label derived from verification and source name."""
+    name = getattr(record, "source_name", None)
+    if getattr(record, "verification_status", None) == "verified":
+        return f"Admin verified{f' · {name}' if name else ''}"
+    return f"Indicative{f' · {name}' if name else ''}"
+
+
+def freshness_label(record) -> str:
+    """Age-based freshness label; never claims live verification."""
+    # ``last_updated`` records edits, not verification. Only an explicit
+    # verification date can support a freshness claim.
+    checked = getattr(record, "last_verified_date", None)
+    if checked is None:
+        return "Not dated"
+    days = (date.today() - checked).days
+    if days < 0:
+        return "Future date — review"
+    if days > 365:
+        return "Needs review"
+    if days > 180:
+        return "Check again soon"
+    return "Recently checked"
+
+
+def source_metadata(record) -> dict:
+    """Structured source/freshness fields shared by catalogue serializers."""
+    label = freshness_label(record)
+    notes = {
+        "Not dated": "No verification date recorded. Treat this entry as indicative.",
+        "Future date — review": "The recorded date is in the future; ask an administrator to review it.",
+        "Needs review": "This entry is over a year old. Confirm details with the official source.",
+        "Check again soon": "This entry is several months old. Confirm current details before applying.",
+        "Recently checked": "Recently checked, but eligibility can still change; confirm with the source.",
+    }
+    return {
+        "source_name": getattr(record, "source_name", None),
+        "source_url": getattr(record, "source_url", None),
+        "last_verified_date": (
+            record.last_verified_date.isoformat()
+            if getattr(record, "last_verified_date", None)
+            else None
+        ),
+        "applicable_conditions": getattr(record, "applicable_conditions", None),
+        "source_label": source_label(record),
+        "freshness_label": label,
+        "freshness_note": notes[label],
+    }
 
 
 class TimestampMixin:

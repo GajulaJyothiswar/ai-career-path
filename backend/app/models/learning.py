@@ -79,6 +79,9 @@ class RoadmapTask(TimestampMixin, db.Model):
     )
     estimated_duration = db.Column(db.String(80), nullable=True)
     priority = db.Column(db.String(20), nullable=False, default="medium")
+    task_kind = db.Column(
+        db.String(30), nullable=False, default="practice", server_default="practice"
+    )
     status = db.Column(db.String(20), nullable=False, default="pending")
     counsellor_notes = db.Column(db.Text, nullable=True)
     completed_at = db.Column(db.DateTime(timezone=True), nullable=True)
@@ -94,6 +97,10 @@ class RoadmapTask(TimestampMixin, db.Model):
         db.CheckConstraint(
             "priority IN ('high', 'medium', 'low')", name="ck_roadmap_task_priority"
         ),
+        db.CheckConstraint(
+            "task_kind IN ('milestone', 'practice', 'project', 'resource', 'review')",
+            name="ck_roadmap_task_kind",
+        ),
     )
 
     def to_dict(self) -> dict:
@@ -107,6 +114,7 @@ class RoadmapTask(TimestampMixin, db.Model):
             "resource": self.resource.to_dict() if self.resource else None,
             "estimated_duration": self.estimated_duration,
             "priority": self.priority,
+            "task_kind": self.task_kind,
             "status": self.status,
             "counsellor_notes": self.counsellor_notes,
             "completed_at": self.completed_at.isoformat() if self.completed_at else None,
