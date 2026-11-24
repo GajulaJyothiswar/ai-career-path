@@ -138,6 +138,8 @@ accounts without one.
 ## 7. Decision
 
 Phase 3's security gate passes on staging: all backend, frontend, build,
-workflow and RLS checks are green, and no remaining failure is unexplained. The
-work is ready to be committed. Phase 4 must not begin until the commit is
-recorded and the checklist is updated.
+workflow and RLS checks are green, and no remaining failure is unexplained.
+The implementation was committed as `99d3406` on
+`phase/3-multi-tenant-isolation`. The checklist is updated. Phase 4 may proceed
+sequentially; production cutover and public deployment remain forbidden without
+explicit approval.
