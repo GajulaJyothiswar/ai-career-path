@@ -69,6 +69,38 @@ def test_profile_and_options(client):
     assert "Computers and Technology" in options.get_json()["interests"]
 
 
+def test_profile_is_created_for_existing_user_without_profile(client, app):
+    """Regression: get_or_create_profile() must persist a profile on a logged-in user."""
+
+    user = User(
+        full_name="No Profile Yet",
+        email="without-profile@example.com",
+        role="student",
+        is_email_verified=True,
+        is_active=True,
+        consent_data_collection=True,
+    )
+    user.set_password(PASSWORD)
+    db.session.add(user)
+    db.session.commit()
+    assert StudentProfile.query.filter_by(user_id=user.id).first() is None
+
+    assert client.post(
+        "/api/auth/login",
+        json={"email": "without-profile@example.com", "password": PASSWORD},
+    ).status_code == 200
+
+    first = client.get("/api/student/profile")
+    assert first.status_code == 200
+    profile_id = first.get_json()["profile"]["id"]
+    assert StudentProfile.query.filter_by(user_id=user.id).count() == 1
+
+    second = client.get("/api/student/profile")
+    assert second.status_code == 200
+    assert second.get_json()["profile"]["id"] == profile_id
+    assert StudentProfile.query.filter_by(user_id=user.id).count() == 1
+
+
 def test_questionnaire_saves_all_sections(client):
     create_student(client)
     response = client.post("/api/student/questionnaire", json=QUESTIONNAIRE)

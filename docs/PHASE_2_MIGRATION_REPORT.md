@@ -3,7 +3,8 @@
 **Date:** 2026-11-24  
 **Branch:** `phase/2-postgresql-migration`  
 **Base commit:** `5797ab6` (Phase 1 security hardening)  
-**Status:** Rehearsal complete. **No live cutover was performed.**
+**Status:** Rehearsal complete; outstanding fixes applied and fully re-verified.  
+**No live cutover was performed.**
 
 ## 1. Outcome
 
@@ -11,6 +12,11 @@ The SQLite database was backed up, inspected, and migrated into isolated local
 PostgreSQL 17.12 rehearsal databases. Row counts, row-level checksums, primary
 keys, foreign keys, sequences, password hashes, Alembic head, API compatibility,
 and backup/restore were verified. The application remains on SQLite.
+
+After the rehearsal, the underlying `get_or_create_profile()` defect was fixed,
+the PostgreSQL driver setup was made reproducible and documented, and the full
+verification matrix was rerun. The final API smoke test used no manual profile
+seeding: all 32 checks passed with `student_profile_present_before_smoke=false`.
 
 No UI changes, school features, live configuration changes, or production
 deployments were made. The application's `.env`, `wsgi.py`, and active
@@ -27,11 +33,15 @@ deployments were made. The application's `.env`, `wsgi.py`, and active
   - `pathfinder_phase2_restore` — PostgreSQL restore verification target
 - Temporary admin and counsellor accounts were created only in
   `pathfinder_phase2_api`.
-- The smoke harness seeded one `StudentProfile` directly in
-  `pathfinder_phase2_api` to work around a pre-existing application issue; no
-  application code was changed and the canonical/restore databases were not
-  modified by that workaround.
+- The final smoke harness performs **no manual profile seeding**. It records
+  read-only evidence that the migrated student starts without a profile and
+  requires the student endpoint to create it through application code.
+- The API database was rebuilt from the same verified snapshot before the final
+  validation and smoke run. Canonical and restore databases were not modified
+  by smoke testing.
 - No existing record was deleted or overwritten in the source database.
+- Windows Application Control and other host security protections were left
+  enabled throughout.
 
 ## 3. SQLite backup and inspection
 
@@ -124,12 +134,24 @@ Authenticode signature were recorded.
 | Data directory | `C:\Users\gajul\AppData\Local\Temp\opencode\phase2_pgdata` |
 | Host/port | `127.0.0.1:5432` |
 | Authentication | Local rehearsal `trust` auth only |
-| Driver | `psycopg[binary]==3.3.9`, executed with `PSYCOPG_IMPL=python` against signed EDB `libpq.dll` |
+| Driver | `psycopg[binary]==3.3.9`; native binary or `PSYCOPG_IMPL=python` with signed EDB `libpq.dll` |
 
 The pip-provided `psycopg` binary DLL was blocked by host Application Control.
 The pure-Python psycopg implementation was used with the signed EDB `libpq.dll`
-from the extracted archive. This is a rehearsal workaround and must be
-resolved before any production deployment.
+from the extracted archive. Windows Application Control was **not** disabled.
+The dependency is now pinned in `backend/requirements.txt`, documented in
+`docs/POSTGRESQL_DRIVER_SETUP.md`, and verifiable with
+`backend/scripts/check_pg_driver.py`. Both Windows modes were verified:
+
+| Mode | `psycopg_impl` | libpq | `SELECT 1` | Result |
+| --- | --- | --- | ---: | --- |
+| Native binary wheel | `binary` | 18.4 | 1 | PASS |
+| Pure Python + signed EDB libpq | `python` | 17.12 | 1 | PASS |
+
+Linux runtime connectivity could not be executed on this Windows host because
+WSL and Docker are not installed. A manylinux `cp312` wheel preflight for
+`psycopg==3.3.9`, `psycopg-binary==3.3.9`, and `tzdata==2026.6` succeeded; a
+runtime check in the actual AWS environment is still required before cutover.
 
 ## 5. Schema migration
 
@@ -245,14 +267,42 @@ Record:
 
 `C:\Users\gajul\AppData\Local\Temp\opencode\phase2_backups\20261124T025603Z\api\phase2_api_smoke.json`
 
-### Pre-existing application issue found
+### Root cause and fix for the six initial smoke failures
 
-The first smoke run produced six 500 responses because
-`get_or_create_profile()` did not persist a newly created `StudentProfile`.
-This was reproduced on SQLite as well, so it is not a PostgreSQL regression.
-The smoke harness seeded the profile directly in the disposable API database.
-Fixing that application issue is out of Phase 2 scope and should be handled as
-a separate change.
+The first smoke run produced six 500 responses on PostgreSQL. The same defect
+was reproduced on SQLite, so it was a pre-existing application bug, not a
+migration regression.
+
+Actual cause: `get_or_create_profile()` constructed the profile as
+`StudentProfile(user=user)` for an already persistent user. SQLAlchemy
+pre-populated `User.student_profile` with that transient child, so the later
+`user.student_profile = profile` assignment was a no-op. Because the child was
+never added to the session, `db.session.commit()` did not insert the row; after
+commit the relationship expired back to `None`. Registration worked only
+because the parent user was still pending and explicitly added to the session.
+
+Fix applied in `backend/app/services/profile_service.py`:
+
+- construct `StudentProfile(user_id=user_id)` instead;
+- explicitly call `db.session.add(profile)`;
+- set `user.student_profile` and commit;
+- recover from a concurrent unique-constraint race by rolling back and reloading
+  the existing profile.
+
+A regression test in `backend/app/tests/test_student.py` logs in a persistent
+student with no profile, calls the profile endpoint twice, and asserts that
+exactly one profile is created and reused. The smoke harness workaround was
+removed; it now records only read-only pre-smoke evidence.
+
+Final no-workaround smoke result:
+
+- `student_profile_present_before_smoke`: `false`
+- student login, `/api/auth/me`, profile creation/retrieval, options, activity,
+  summary, model status, skill gap, roadmaps, and preferences update: PASS
+- admin login, overview, students, counsellors, catalogue, careers, pathways,
+  courses, skills, learning resources, and activity: PASS
+- counsellor login, overview, and students: PASS
+- 32/32 checks, 0 failures
 
 ## 9. PostgreSQL backup and restore
 
@@ -276,13 +326,18 @@ Restore procedures are documented in `docs/PHASE_2_RESTORE_PROCEDURE.md`.
 
 | Suite | Command | Result |
 | --- | --- | --- |
-| Backend | `python -m pytest app/tests -o addopts="" -q` | 100 passed in 123.57s |
+| Backend | `python -m pytest app/tests -o addopts="" -q` | 101 passed in 139.99s |
 | Frontend unit tests | `npm test` | 14 passed (4 files) |
-| Frontend production build | `npm run build` | built in 18.68s |
-| PostgreSQL API smoke | `python -m scripts.phase2_api_smoke ...` | 32 checks passed |
+| Frontend production build | `npm run build` | built in 14.53s |
+| PostgreSQL data validation | `python -m scripts.phase2_pg_rehearsal validate ...` | canonical/restore/API all PASS, 0 failures |
+| Windows driver check (binary) | `python -m scripts.check_pg_driver ...` | PASS, `select_1=1`, libpq 18.4 |
+| Windows driver check (pure Python) | `PSYCOPG_IMPL=python` + signed EDB libpq | PASS, `select_1=1`, libpq 17.12 |
+| PostgreSQL API smoke (no seeding) | `python -m scripts.phase2_api_smoke ...` | 32 checks passed, 0 failures |
 
-Note: the repository pytest suite uses in-memory SQLite by design. PostgreSQL
-endpoint compatibility was verified by the separate API smoke harness.
+The new regression test verifies `get_or_create_profile()` on SQLite through
+the real login and `/api/student/profile` endpoints. PostgreSQL student,
+admin, and counsellor workflows were verified by the final 32-check smoke run
+against `pathfinder_phase2_api`, which started with no student profile.
 
 ## 11. Issues encountered and resolutions
 
@@ -308,11 +363,21 @@ endpoint compatibility was verified by the separate API smoke harness.
    now normalized to UTC before hashing; all checksums then matched.
 10. The password-hash check lacked an explicit `passed` flag; added.
 11. API smoke initially showed six 500s from the pre-existing
-    `get_or_create_profile()` issue; the disposable API copy was seeded and all
-    checks then passed.
+    `get_or_create_profile()` issue. Root cause was fixed in application code,
+    a regression test was added, and the harness workaround was removed. All
+    32 checks then passed with no pre-seeded profile.
+12. `scripts/check_pg_driver.py` initially tried to JSON-serialize callable
+    libpq version helpers. Version values are now resolved before serialization.
+13. An exploratory revalidation of the API database *after* smoke correctly
+    failed because smoke intentionally creates temporary admin/counsellor
+    accounts and a student profile. The API database was rebuilt from the
+    verified snapshot, revalidated with zero failures, and the final smoke was
+    rerun. Canonical and restore evidence was unaffected.
+14. Linux runtime connectivity could not be executed locally because WSL and
+    Docker are unavailable; `cp312` manylinux wheel preflight passed and an AWS
+    runtime check remains outstanding.
 
-These were rehearsal-tooling or pre-existing application issues. No data loss
-or migration mismatch remained after resolution.
+No data loss or migration mismatch remained after resolution.
 
 ## 12. Commands used
 
@@ -364,7 +429,22 @@ python -m scripts.phase2_pg_server restore `
   --file 'C:\Users\gajul\AppData\Local\Temp\opencode\phase2_backups\phase2_pg_backup.dump'
 ```
 
-API smoke test used the fixture password via environment variables:
+Driver connectivity checks (from `backend/`):
+
+```powershell
+# Native binary driver
+python -m scripts.check_pg_driver `
+  --url 'postgresql+psycopg://postgres@127.0.0.1:5432/pathfinder_phase2'
+
+# Native Windows fallback using signed EDB libpq
+$env:PATH = 'C:\Users\gajul\AppData\Local\Temp\opencode\phase2_postgres\pgsql\bin;' + $env:PATH
+$env:PSYCOPG_IMPL = 'python'
+python -m scripts.check_pg_driver `
+  --url 'postgresql+psycopg://postgres@127.0.0.1:5432/pathfinder_phase2'
+```
+
+API smoke test used the fixture password via environment variables. No profile
+was seeded before the run:
 
 ```powershell
 $env:FLASK_ENV = 'development'
@@ -382,6 +462,12 @@ The literal password is intentionally not reproduced here.
 - No live cutover or application database switch was performed.
 - No production infrastructure was provisioned.
 - No AWS costs were incurred or approved in this phase.
+- Linux runtime connectivity was not executed on this host; WSL and Docker are
+  not installed. Only the manylinux wheel preflight was possible.
+- Windows Application Control was not disabled or weakened; the signed EDB
+  binary fallback was used instead.
+- No production security control, secret storage, TLS configuration, or backup
+  automation was validated in AWS.
 - No PostgreSQL RLS, institution memberships, tenant scoping, or school
   onboarding was implemented; those belong to later phases.
 - No guardian-consent workflow or DPDP compliance claim is made. Qualified
@@ -395,6 +481,7 @@ The literal password is intentionally not reproduced here.
 
 ## 14. Decision gate
 
-Phase 2 is complete as a migration rehearsal. The live application remains on
-SQLite. The application must not be switched to PostgreSQL until explicit
-approval is given after review of this report.
+Phase 2 is complete as a migration rehearsal, and all remaining pre-cutover
+issues have been fixed and re-verified. The live application remains on SQLite.
+The application must not be switched to PostgreSQL until explicit approval is
+given after review of this report.

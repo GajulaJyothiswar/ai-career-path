@@ -20,7 +20,7 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 from app import create_app  # noqa: E402
 from app.extensions import db  # noqa: E402
-from app.models import StudentProfile, User  # noqa: E402
+from app.models import User  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 from scripts.create_admin import create_account  # noqa: E402
 
@@ -82,14 +82,12 @@ def main() -> None:
         probe = db.session.execute(text("SELECT 1")).scalar()
         results["sqlalchemy_connectivity"] = probe == 1
 
-        # The application's get_or_create_profile() does not persist a new
-        # profile reliably in this harness, so seed it directly in the
-        # disposable API database before exercising student workflows.
+        # Read-only evidence: the migrated student should start without a
+        # profile. Student endpoints must create it through the application.
         student_user = User.query.filter_by(email=student_email).first()
-        if student_user is not None and student_user.student_profile is None:
-            db.session.add(StudentProfile(user=student_user))
-            db.session.commit()
-            results["student_profile_seeded_in_api_copy"] = True
+        results["student_profile_present_before_smoke"] = bool(
+            student_user is not None and student_user.student_profile is not None
+        )
 
         stamp = secrets.token_hex(4)
         admin_email = f"phase2-smoke-admin-{stamp}@example.com"

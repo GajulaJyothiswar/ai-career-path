@@ -17,6 +17,7 @@ from app.extensions import db
 from app.models import Interest, Skill, StudentProfile, StudentSkill, Strength
 from app.utils.errors import ApiError
 from app.utils.validators import as_bool
+from sqlalchemy.exc import IntegrityError
 
 from .reference_service import ensure_reference_data
 
@@ -52,10 +53,40 @@ PROFILE_FIELDS = {
 
 
 def get_or_create_profile(user) -> StudentProfile:
-    if user.student_profile is None:
-        user.student_profile = StudentProfile(user=user)
+    """Return the user's student profile, creating it when absent.
+
+    ``StudentProfile(user=user)`` must not be used here. For an already
+    persistent user, that constructor pre-populates the reverse relationship
+    without adding the transient child to the session; the later assignment to
+    ``user.student_profile`` is then a no-op and the row is never inserted.
+
+    Build the profile from ``user_id`` instead, add it to the session explicitly,
+    and commit. A concurrent request can win the insert race, so an
+    ``IntegrityError`` is resolved by reloading the existing profile rather
+    than failing the request.
+    """
+
+    profile = user.student_profile
+    if profile is not None:
+        return profile
+
+    user_id = user.id
+    profile = StudentProfile(user_id=user_id)
+    db.session.add(profile)
+    user.student_profile = profile
+
+    try:
         db.session.commit()
-    return user.student_profile
+    except IntegrityError:
+        db.session.rollback()
+        existing = StudentProfile.query.filter_by(user_id=user_id).first()
+        if existing is None:
+            raise
+        db.session.refresh(user)
+        user.student_profile = existing
+        profile = existing
+
+    return profile
 
 
 def _clean_string(value, field: str, max_length: int = 150):
