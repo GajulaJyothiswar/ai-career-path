@@ -77,6 +77,19 @@ Added `backend/app/tests/test_admin_catalogue.py` with 5 tests covering CRUD, va
 - `backend/app/tests/test_security.py` now has 19 tests, including consumed-token replay, expired-token POST, malformed email input, unknown-email `dev_token` absence, and reset-token GET/POST rate-limit coverage.
 - `backend/app/tests/test_config.py` verifies production secure cookies, HTTPS redirect, HSTS, trusted-host rejection, and ProxyFix opt-in.
 
+### Phase 1 production hardening (2026-11-24)
+
+- Environment selection fails closed: no implicit development fallback, unknown environments are rejected, and production requires a long secret, explicit database URL, non-wildcard trusted hosts, HTTPS/HSTS, secure cookies, explicit CORS and no development conveniences.
+- The WSGI entry point no longer starts the Flask development server by default; an explicit `PF_DEV_SERVER=1` is required and binds to `127.0.0.1`.
+- Security headers and a 1 MiB request-body limit were added, with a structured JSON 413 response.
+- `verify-email` no longer returns account details from an unauthenticated endpoint.
+- Login rotates the CSRF token, the frontend clears its cached token, and the API client reuses cached tokens for later mutations.
+- Account status changes invalidate existing sessions via `session_version`.
+- Reset-token verification is POST-only and accepts the token in a JSON body, not a URL.
+- Counsellor note edits/deletes re-check the active assignment, so a revoked assignment blocks further access.
+- Error logging and responses no longer expose raw SQLAlchemy errors or exception messages.
+- Verification after these changes: 100 backend tests passed in 89.37s, 14 frontend tests passed, and the production build succeeded in 15.05s. See [docs/PHASE_1_REPORT.md](docs/PHASE_1_REPORT.md).
+
 ### Priority 4 — Counsellor note concurrency and validation
 
 - `GuidanceNote.version` was added with a default/backfill of 0.

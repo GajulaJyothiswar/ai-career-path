@@ -97,7 +97,7 @@ def test_password_reset_flow(client, app):
     assert forgot.status_code == 200
     token = forgot.get_json()["dev_token"]
 
-    assert client.get(f"/api/auth/verify-reset-token?token={token}").status_code == 200
+    assert client.post("/api/auth/verify-reset-token", json={"token": token}).status_code == 200
 
     reset = client.post(
         "/api/auth/reset-password",

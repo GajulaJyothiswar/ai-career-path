@@ -19,7 +19,7 @@ from app.services.auth_service import (
 )
 from app.services.mail_service import deliver_password_reset_code, deliver_verification_code, smtp_configured
 from app.services.rate_limit_service import client_ip, enforce_named_limit
-from app.utils.csrf import csrf_token_response
+from app.utils.csrf import csrf_token_response, rotate_csrf_token
 from app.utils.errors import ApiError
 from app.utils.validators import (
     as_bool,
@@ -133,13 +133,14 @@ def verify_email():
     if user is None:
         raise ApiError("Invalid email or verification code.", 400, "invalid_otp")
     if user.is_email_verified:
-        return jsonify({"message": "Email is already verified.", "user": user_payload(user)})
+        # Deliberately do not return account details from an unauthenticated endpoint.
+        return jsonify({"message": "Email is already verified."})
 
     verify_otp(user, str(data["otp"]))
     user.is_email_verified = True
     log_activity(user.id, "email_verified")
     db.session.commit()
-    return jsonify({"message": "Email verified successfully.", "user": user_payload(user)})
+    return jsonify({"message": "Email verified successfully. You can sign in now."})
 
 
 @bp.post("/resend-otp")
@@ -192,8 +193,10 @@ def login():
         raise ApiError("Please verify your email before logging in.", 403, "email_not_verified")
 
     login_user(user, remember=as_bool(data.get("remember"), False))
-    # A fresh login always binds the session to the user's current version.
+    # A fresh login always binds the session to the user's current version and
+    # rotates the CSRF token so a pre-login token cannot survive authentication.
     session["_session_version"] = user.session_version
+    rotate_csrf_token()
     session.permanent = True
     user.last_login_at = utcnow()
     log_activity(user.id, "login")
@@ -236,12 +239,15 @@ def forgot_password():
     return jsonify(response)
 
 
-@bp.get("/verify-reset-token")
+@bp.post("/verify-reset-token")
 def check_reset_token():
+    # Token verification must not place the secret in a URL, query string,
+    # browser history or proxy access log.
     enforce_named_limit("reset_token_ip", client_ip())
-    token = request.args.get("token", "")
+    data = request.get_json(silent=True) or {}
+    require_fields(data, "token")
     try:
-        find_valid_reset_token(token)
+        find_valid_reset_token(str(data["token"]))
     except ApiError:
         return jsonify({"valid": False}), 400
     return jsonify({"valid": True})

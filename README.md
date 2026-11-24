@@ -110,7 +110,9 @@ The supplied `.env.example` deliberately uses safe defaults:
 
 For a no-SMTP local demo, set `DEV_OTP_TO_CONSOLE=true` in `backend/.env` **in development only**; the OTP/reset token is then printed to the Flask console and returned as `dev_otp`/`dev_token` in the JSON response. Production forces this flag off even if it is set in the environment.
 
-For production, set a strong `SECRET_KEY`, configure SMTP, set `FLASK_ENV=production`, terminate HTTPS at a trusted reverse proxy, and set `TRUSTED_HOSTS` to your public host(s). Production forces secure session/remember/CSRF cookies, an HTTP-to-HTTPS 308 redirect, and HSTS. Enable `TRUST_PROXY_HEADERS=true` **only** behind a trusted proxy that overwrites (not appends) `X-Forwarded-*` headers; otherwise leave it off. See `backend/.env.example` for all deployment variables.
+The application now fails closed: `FLASK_ENV` must be set explicitly, `get_config()` defaults to `production` when it is absent, and an unknown environment is rejected. Local setup uses the copied `.env` (`FLASK_ENV=development`).
+
+For production, set a strong `SECRET_KEY` (at least 32 characters), an explicit `DATABASE_URL`, configure SMTP, set `FLASK_ENV=production`, terminate HTTPS at a trusted reverse proxy, and set `TRUSTED_HOSTS` to your public host(s). Wildcard hosts are rejected. Production forces secure session/remember/CSRF cookies, an HTTP-to-HTTPS 308 redirect, HSTS, and a 1 MiB request-body limit. Enable `TRUST_PROXY_HEADERS=true` **only** behind a trusted proxy that overwrites (not appends) `X-Forwarded-*` headers; otherwise leave it off. Serve the app with a WSGI server such as `gunicorn wsgi:app`; the Flask development runner requires `PF_DEV_SERVER=1` and binds only to `127.0.0.1`. See `backend/.env.example` for deployment variables.
 
 Initialise the database, seed the catalogue and train/verify the model:
 
@@ -199,7 +201,7 @@ All endpoints are prefixed with `/api`. Session authentication uses a cookie; se
 | POST | `/auth/login` | Login (rate limited) |
 | GET | `/auth/me` | Current user (authenticated session required) |
 | POST | `/auth/forgot-password` | Request reset token (rate limited) |
-| GET | `/auth/verify-reset-token` | Validate reset token (rate limited) |
+| POST | `/auth/verify-reset-token` | Validate reset token from a JSON body (rate limited) |
 | POST | `/auth/reset-password` | Set a new password (rate limited) |
 | GET | `/careers` | Paginated catalogue with search/category filters |
 | GET | `/careers/<slug>` | Career details |
@@ -316,7 +318,7 @@ npm test
 npm run build
 ```
 
-Verified on 2026-11-24 during final audit: **86 backend tests passed in 316.54s**, **13 frontend tests passed** (4 files), and the **production build succeeded**. The suite includes dedicated ML/service tests, admin-catalogue tests, counsellor-note concurrency tests, security/reset-token tests, deployment-config tests, seed-safety/rule-edge-case tests, and the student/admin/counsellor role matrix. `vite.config.js` splits the bundle into React, router, HTTP, motion and chart chunks, so no single bundle exceeds Vite's default warning threshold. Production sourcemaps are disabled to keep the build fast. See [docs/TESTING_REPORT.md](docs/TESTING_REPORT.md) for command-level results.
+Verified on 2026-11-24: the final demo audit passed **86 backend tests in 316.54s**, **13 frontend tests** and a production build; after Phase 1 hardening, the full backend suite passes **100 tests in 89.37s**, the frontend passes **14 tests**, and the production build succeeds in **15.05s**. The suite includes dedicated ML/service tests, admin-catalogue tests, counsellor-note concurrency tests, security/reset-token tests, deployment-config tests, seed-safety/rule-edge-case tests, and the student/admin/counsellor role matrix. `vite.config.js` splits the bundle into React, router, HTTP, motion and chart chunks, so no single bundle exceeds Vite's default warning threshold. Production sourcemaps are disabled to keep the build fast. See [docs/TESTING_REPORT.md](docs/TESTING_REPORT.md) for command-level results and [docs/PHASE_1_REPORT.md](docs/PHASE_1_REPORT.md) for the Phase 1 scope and verification record.
 
 Migration and integrity checks:
 

@@ -72,7 +72,7 @@ api.interceptors.request.use(async (config) => {
   const method = (config.method || 'get').toLowerCase()
   if (SAFE_METHODS.has(method) || getHeader(config.headers, CSRF_HEADER)) return config
 
-  const token = await fetchCsrfToken()
+  const token = await ensureCsrfToken()
   setHeader(config, CSRF_HEADER, token)
   return config
 })

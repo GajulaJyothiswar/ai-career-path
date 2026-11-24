@@ -143,7 +143,7 @@ def test_registration_is_rate_limited_per_ip(app, client):
         ("resend_otp_email", "post", "/api/auth/resend-otp", {"email": "nobody@example.com"}),
         ("verify_email_email", "post", "/api/auth/verify-email", {"email": "nobody@example.com", "otp": "000000"}),
         ("forgot_password_email", "post", "/api/auth/forgot-password", {"email": "nobody@example.com"}),
-        ("reset_token_ip", "get", "/api/auth/verify-reset-token?token=" + "x" * 40, None),
+        ("reset_token_ip", "post", "/api/auth/verify-reset-token", {"token": "x" * 40}),
         ("reset_token_ip", "post", "/api/auth/reset-password", {"token": "x" * 40, "new_password": PASSWORD, "confirm_password": PASSWORD}),
     ],
 )
@@ -176,13 +176,13 @@ def test_reset_token_is_hashed_expiring_and_single_use(app, client):
     assert records[0].token_hash == token_digest(first_token)
     assert first_token not in records[0].token_hash
     assert records[0].expires_at is not None
-    assert client.get(f"/api/auth/verify-reset-token?token={first_token}").status_code == 200
+    assert client.post("/api/auth/verify-reset-token", json={"token": first_token}).status_code == 200
 
     second = client.post("/api/auth/forgot-password", json={"email": user.email})
     second_token = second.get_json()["dev_token"]
     assert second_token != first_token
     assert PasswordResetToken.query.filter_by(user_id=user.id, consumed_at=None).count() == 1
-    assert client.get(f"/api/auth/verify-reset-token?token={first_token}").status_code == 400
+    assert client.post("/api/auth/verify-reset-token", json={"token": first_token}).status_code == 400
 
     # A second unconsumed token inserted directly must also be invalidated after
     # a successful reset, proving all tokens are revoked rather than just one.
@@ -206,7 +206,7 @@ def test_reset_token_is_hashed_expiring_and_single_use(app, client):
     )
     assert reset.status_code == 200
     assert all(record.consumed_at is not None for record in PasswordResetToken.query.filter_by(user_id=user.id).all())
-    assert client.get(f"/api/auth/verify-reset-token?token={second_token}").status_code == 400
+    assert client.post("/api/auth/verify-reset-token", json={"token": second_token}).status_code == 400
 
     db.session.refresh(user)
     assert user.session_version == 1
@@ -223,7 +223,7 @@ def test_expired_reset_token_is_consumed(app, client):
 
     response = client.post("/api/auth/forgot-password", json={"email": user.email})
     token = response.get_json()["dev_token"]
-    assert client.get(f"/api/auth/verify-reset-token?token={token}").status_code == 400
+    assert client.post("/api/auth/verify-reset-token", json={"token": token}).status_code == 400
     record = PasswordResetToken.query.filter_by(user_id=user.id).one()
     assert record.consumed_at is not None
 
@@ -320,6 +320,58 @@ def test_password_reset_invalidates_existing_sessions(app, client):
     stale = other_session.get("/api/auth/me")
     assert stale.status_code == 401
     assert stale.get_json()["error"]["code"] == "session_invalidated"
+
+
+def test_csrf_token_rotates_on_login(raw_client):
+    pre_login_token = raw_client.get("/api/auth/csrf").get_json()["csrfToken"]
+    register_student(raw_client)
+    assert login(raw_client, "student@example.com").status_code == 200
+
+    rejected = raw_client.patch(
+        "/api/student/profile",
+        json={"state": "Karnataka"},
+        headers={"X-CSRF-Token": pre_login_token},
+    )
+    assert rejected.status_code == 403
+    assert rejected.get_json()["error"]["code"] == "csrf_failed"
+
+    new_token = raw_client.get("/api/auth/csrf").get_json()["csrfToken"]
+    assert new_token != pre_login_token
+    accepted = raw_client.patch(
+        "/api/student/profile",
+        json={"state": "Karnataka"},
+        headers={"X-CSRF-Token": new_token},
+    )
+    assert accepted.status_code == 200
+
+
+def test_verify_email_does_not_disclose_account_details(client):
+    registered = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Private Student",
+            "email": "private@example.com",
+            "password": PASSWORD,
+            "confirm_password": PASSWORD,
+            "consent_data_collection": True,
+        },
+    )
+    assert registered.status_code == 201
+    otp = registered.get_json()["dev_otp"]
+
+    verified = client.post(
+        "/api/auth/verify-email", json={"email": "private@example.com", "otp": otp}
+    )
+    assert verified.status_code == 200
+    assert "user" not in verified.get_json()
+    assert "full_name" not in verified.get_json()
+    assert "private@example.com" not in verified.get_json()["message"]
+
+
+def test_reset_token_verification_is_post_only(client):
+    response = client.get("/api/auth/verify-reset-token?token=secret-token")
+    assert response.status_code == 405
+    assert response.get_json()["error"]["code"] == "method_not_allowed"
 
 
 @pytest.mark.parametrize(

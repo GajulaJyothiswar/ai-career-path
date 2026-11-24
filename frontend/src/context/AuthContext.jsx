@@ -34,8 +34,9 @@ export function AuthProvider({ children }) {
     try {
       const { data } = await api.post('/auth/login', { email, password, remember })
       setUser(data.user)
-      // Warm the CSRF token so the first authenticated mutation does not need
-      // an extra round trip. Login itself succeeded even if this call fails.
+      // The server rotates the CSRF token at login. Drop any pre-login value
+      // before warming the new token so the first mutation uses the right one.
+      clearCsrfToken()
       try {
         await ensureCsrfToken()
       } catch {

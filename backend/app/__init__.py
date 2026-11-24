@@ -113,6 +113,20 @@ def create_app(config_name: str | None = None) -> Flask:
         response.headers.setdefault("Strict-Transport-Security", value)
         return response
 
+    @app.after_request
+    def add_security_headers(response):
+        if not app.config.get("SECURITY_HEADERS_ENABLED", True):
+            return response
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault("Cache-Control", "no-store")
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        )
+        return response
+
     # Import models so Flask-Migrate can discover every table.
     from . import models  # noqa: F401
 

@@ -38,6 +38,20 @@ describe('CSRF-aware API client', () => {
     expect(config.headers['X-CSRF-Token']).toBe('token-123')
   })
 
+  it('reuses the cached CSRF token for later mutations', async () => {
+    mockApi.get.mockResolvedValueOnce({ data: { csrfToken: 'token-123' } })
+    const requestInterceptor = requestHandlers.at(-1)
+    const first = { method: 'post', url: '/student/profile', headers: {} }
+    const second = { method: 'patch', url: '/student/profile', headers: {} }
+
+    await requestInterceptor(first)
+    await requestInterceptor(second)
+
+    expect(mockApi.get).toHaveBeenCalledTimes(1)
+    expect(first.headers['X-CSRF-Token']).toBe('token-123')
+    expect(second.headers['X-CSRF-Token']).toBe('token-123')
+  })
+
   it('does not fetch a token for safe requests', async () => {
     const requestInterceptor = requestHandlers.at(-1)
     const config = { method: 'get', url: '/auth/me', headers: {} }

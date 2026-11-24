@@ -12,14 +12,27 @@
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Backend full suite | `python -m pytest app/tests -o addopts="" -q` | **86 passed in 316.54s** |
-| Frontend unit tests | `npm test` | **13 passed** across 4 files |
-| Production build | `npm run build` | **Succeeded** (3094 modules transformed, built in 37.84s) |
+| Backend full suite — Phase 1 | `python -m pytest app/tests -o addopts="" -q` | **100 passed in 89.37s** |
+| Backend targeted Phase 1 security set | `python -m pytest app/tests/test_config.py app/tests/test_auth.py app/tests/test_security.py app/tests/test_privileged.py app/tests/test_counsellor_notes.py -o addopts="" -q` | **55 passed in 73.38s** |
+| Frontend unit tests — Phase 1 | `npm test -- --run` | **14 passed** across 4 files |
+| Production build — Phase 1 | `npm run build` | **Succeeded** (3094 modules transformed, built in 15.05s) |
+| Backend full suite — final demo audit | `python -m pytest app/tests -o addopts="" -q` | **86 passed in 316.54s** |
+| Frontend unit tests — final demo audit | `npm test` | **13 passed** across 4 files |
+| Production build — final demo audit | `npm run build` | **Succeeded** (3094 modules transformed, built in 37.84s) |
 | Targeted regression set after bug fixes | `python -m pytest app/tests/test_ml_engine.py app/tests/test_recommendation_rules.py app/tests/test_learning.py app/tests/test_seed_careers.py app/tests/test_admin_catalogue.py -o addopts="" -q` | **27 passed** |
 | Role matrix subset | `python -m pytest app/tests/test_privileged.py app/tests/test_admin_catalogue.py app/tests/test_counsellor_notes.py app/tests/test_student.py app/tests/test_recommendations.py -o addopts="" -q` | **28 passed in 162.44s** |
 | Migration head | `python -m flask --app wsgi.py db heads` | `9c4d7e2a1f60 (head)` |
 | Demo database integrity | SQLite schema inspection + `PRAGMA foreign_key_check` | Head revision reached; no foreign-key violations |
 | Local Windows startup | Flask `127.0.0.1:5000` + Vite `127.0.0.1:5173` | API health HTTP 200; SPA HTTP 200; Vite `/api` proxy HTTP 200 |
+
+### Phase 1 security verification
+
+- Production validation rejects missing/short `SECRET_KEY`, missing `DATABASE_URL`, empty or wildcard `TRUSTED_HOSTS`, disabled HTTPS/HSTS, insecure cookies, development conveniences, and wildcard CORS.
+- `get_config()` no longer silently defaults to development; an unknown environment is rejected.
+- WSGI import uses a WSGI server; the built-in Flask runner requires explicit `PF_DEV_SERVER=1` and binds only to `127.0.0.1`.
+- Security headers and the 1 MiB request-body limit are covered by tests, including a JSON 413 response.
+- CSRF rotation at login, account-status session invalidation, revoked-assignment note blocking, POST-only reset-token verification, and reduced `verify-email` disclosure are covered by regression tests.
+- Error handlers no longer log raw database exception text or return raw exception details in HTTP responses.
 
 ---
 

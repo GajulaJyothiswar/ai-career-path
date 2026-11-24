@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from flask import jsonify
+from flask import jsonify, request
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.extensions import db
@@ -69,10 +69,27 @@ def register_error_handlers(app) -> None:
             405,
         )
 
+    @app.errorhandler(413)
+    def handle_request_too_large(error):
+        return (
+            jsonify(
+                {
+                    "error": {
+                        "code": "payload_too_large",
+                        "message": "The request body is too large.",
+                    }
+                }
+            ),
+            413,
+        )
+
     @app.errorhandler(IntegrityError)
     def handle_integrity_error(error: IntegrityError):
         db.session.rollback()
-        app.logger.warning("Database integrity error: %s", error.orig)
+        # Raw SQLAlchemy errors can contain request data. Log only the endpoint.
+        app.logger.warning(
+            "Database integrity error at %s %s", request.method, request.endpoint or request.path
+        )
         return (
             jsonify(
                 {
@@ -88,7 +105,12 @@ def register_error_handlers(app) -> None:
     @app.errorhandler(SQLAlchemyError)
     def handle_database_error(error: SQLAlchemyError):
         db.session.rollback()
-        app.logger.exception("Database error")
+        app.logger.error(
+            "Database %s at %s %s",
+            type(error).__name__,
+            request.method,
+            request.endpoint or request.path,
+        )
         return (
             jsonify(
                 {
@@ -104,20 +126,13 @@ def register_error_handlers(app) -> None:
     @app.errorhandler(Exception)
     def handle_unexpected_error(error: Exception):
         # ApiError and HTTP exceptions are handled above; anything else is a bug.
-        app.logger.exception("Unhandled error")
-        if app.config.get("DEBUG"):
-            return (
-                jsonify(
-                    {
-                        "error": {
-                            "code": "internal_error",
-                            "message": str(error),
-                            "type": type(error).__name__,
-                        }
-                    }
-                ),
-                500,
-            )
+        # Never log or return raw exception text: it may contain personal data.
+        app.logger.error(
+            "Unhandled %s at %s %s",
+            type(error).__name__,
+            request.method,
+            request.endpoint or request.path,
+        )
         return (
             jsonify(
                 {

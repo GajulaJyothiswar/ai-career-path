@@ -60,6 +60,10 @@ class Config:
         if origin.strip()
     ]
 
+    # Reject oversized request bodies before they reach JSON parsing or ML code.
+    MAX_CONTENT_LENGTH = _int("MAX_CONTENT_LENGTH", 1024 * 1024)
+    SECURITY_HEADERS_ENABLED = True
+
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
     SESSION_COOKIE_SECURE = _bool("SESSION_COOKIE_SECURE", False)
@@ -174,6 +178,36 @@ class ProductionConfig(Config):
     # Forced off even if DEV_OTP_TO_CONSOLE is set in the environment.
     DEV_OTP_TO_CONSOLE = False
 
+    @classmethod
+    def validate(cls) -> None:
+        """Fail closed unless every production prerequisite is explicit."""
+        if not cls.SECRET_KEY or len(cls.SECRET_KEY) < 32:
+            raise RuntimeError(
+                "Production requires a SECRET_KEY of at least 32 characters."
+            )
+        if not os.environ.get("DATABASE_URL"):
+            raise RuntimeError("Production requires an explicit DATABASE_URL.")
+        if not cls.TRUSTED_HOSTS or any(
+            not isinstance(host, str) or not host.strip() for host in cls.TRUSTED_HOSTS
+        ):
+            raise RuntimeError("Production requires a non-empty TRUSTED_HOSTS list.")
+        if any(
+            host.strip().lower().startswith("*") for host in cls.TRUSTED_HOSTS
+        ):
+            raise RuntimeError("Wildcard TRUSTED_HOSTS entries are not allowed in production.")
+        if not cls.FORCE_HTTPS or not cls.HSTS_ENABLED:
+            raise RuntimeError("Production requires FORCE_HTTPS and HSTS_ENABLED.")
+        if not (
+            cls.SESSION_COOKIE_SECURE
+            and cls.REMEMBER_COOKIE_SECURE
+            and cls.CSRF_COOKIE_SECURE
+        ):
+            raise RuntimeError("Production requires secure session, remember and CSRF cookies.")
+        if cls.DEBUG or cls.TESTING or cls.DEV_OTP_TO_CONSOLE:
+            raise RuntimeError("Production cannot enable DEBUG, TESTING or DEV_OTP_TO_CONSOLE.")
+        if not cls.CORS_ORIGINS or "*" in cls.CORS_ORIGINS:
+            raise RuntimeError("Production requires an explicit CORS_ORIGINS allowlist.")
+
 
 CONFIG_MAP = {
     "development": DevelopmentConfig,
@@ -183,5 +217,11 @@ CONFIG_MAP = {
 
 
 def get_config(name: str | None = None):
-    selected = name or os.environ.get("FLASK_ENV", "development")
-    return CONFIG_MAP.get(str(selected).lower(), Config)
+    """Resolve configuration without silently falling back to development."""
+    selected = str(name or os.environ.get("FLASK_ENV") or "production").lower()
+    config = CONFIG_MAP.get(selected)
+    if config is None:
+        raise RuntimeError(
+            f"Unknown FLASK_ENV '{selected}'. Use development, testing or production."
+        )
+    return config

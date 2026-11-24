@@ -28,6 +28,7 @@ EXEMPT_PATHS = {
     "/api/auth/resend-otp",
     "/api/auth/login",
     "/api/auth/forgot-password",
+    "/api/auth/verify-reset-token",
     "/api/auth/reset-password",
 }
 
@@ -38,6 +39,13 @@ def ensure_csrf_token() -> str:
     if not isinstance(token, str) or not token:
         token = secrets.token_urlsafe(32)
         session["csrf_token"] = token
+    return token
+
+
+def rotate_csrf_token() -> str:
+    """Replace the session CSRF token after an authentication boundary."""
+    token = secrets.token_urlsafe(32)
+    session["csrf_token"] = token
     return token
 
 

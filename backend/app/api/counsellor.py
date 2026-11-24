@@ -45,6 +45,9 @@ def _owned_note(counsellor, note_id: int) -> GuidanceNote:
     note = db.session.get(GuidanceNote, note_id)
     if note is None or note.counsellor_profile_id != counsellor.id:
         raise ApiError("Note not found.", 404, "not_found")
+    # Ownership alone is not enough: the assignment may have been revoked after
+    # the note was created. Access must follow the current active assignment.
+    _assigned_student(counsellor, note.student_profile_id)
     return note
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from flask.testing import FlaskClient
 
 from app.extensions import db
 from app.models import Career, GuidanceNote, StudentCounsellorAssignment, StudentProfile, User
@@ -243,3 +244,69 @@ def test_admin_assigns_and_counsellor_guides_student(seeded_client, app):
     assert seeded_client.post("/api/auth/logout").status_code == 200
     login(seeded_client, "admin@example.com")
     assert seeded_client.delete(f"/api/admin/assignments/{assignment_id}").status_code == 200
+
+
+def test_admin_status_change_invalidates_existing_sessions(seeded_client, app):
+    create_privileged(app, "admin", "admin@example.com")
+    create_student(seeded_client, app)
+    student = User.query.filter_by(email="student@example.com").one()
+
+    # A second browser keeps its own signed session cookie.
+    student_session = FlaskClient(app)
+    assert student_session.post(
+        "/api/auth/login", json={"email": student.email, "password": PASSWORD}
+    ).status_code == 200
+    assert student_session.get("/api/auth/me").status_code == 200
+
+    assert seeded_client.post("/api/auth/logout").status_code == 200
+    login(seeded_client, "admin@example.com")
+    deactivated = seeded_client.patch(
+        f"/api/admin/users/{student.id}/status", json={"is_active": False}
+    )
+    assert deactivated.status_code == 200
+
+    stale = student_session.get("/api/auth/me")
+    assert stale.status_code == 401
+    assert stale.get_json()["error"]["code"] == "session_invalidated"
+
+    db.session.refresh(student)
+    assert student.session_version == 1
+    assert student.is_active is False
+
+
+def test_revoked_assignment_blocks_existing_note_edits(seeded_client, app):
+    create_privileged(app, "admin", "admin@example.com")
+    create_privileged(app, "counsellor", "ravi@example.com")
+    profile_id = create_student(seeded_client, app)
+    counsellor_id = User.query.filter_by(email="ravi@example.com").one().counsellor_profile.id
+
+    seeded_client.post("/api/auth/logout")
+    login(seeded_client, "admin@example.com")
+    assigned = seeded_client.post(
+        "/api/admin/assignments",
+        json={"student_profile_id": profile_id, "counsellor_profile_id": counsellor_id},
+    )
+    assert assigned.status_code == 201
+    assignment_id = assigned.get_json()["assignment"]["id"]
+
+    seeded_client.post("/api/auth/logout")
+    login(seeded_client, "ravi@example.com")
+    note = seeded_client.post(
+        f"/api/counsellor/students/{profile_id}/notes", json={"note": "Initial guidance"}
+    )
+    assert note.status_code == 201
+    note_id = note.get_json()["note"]["id"]
+
+    seeded_client.post("/api/auth/logout")
+    login(seeded_client, "admin@example.com")
+    assert seeded_client.delete(f"/api/admin/assignments/{assignment_id}").status_code == 200
+
+    seeded_client.post("/api/auth/logout")
+    login(seeded_client, "ravi@example.com")
+    blocked_update = seeded_client.patch(
+        f"/api/counsellor/notes/{note_id}", json={"note": "Should be blocked"}
+    )
+    blocked_delete = seeded_client.delete(f"/api/counsellor/notes/{note_id}")
+    assert blocked_update.status_code == 404
+    assert blocked_delete.status_code == 404
+    assert db.session.get(GuidanceNote, note_id) is not None

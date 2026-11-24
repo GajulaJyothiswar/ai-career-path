@@ -145,8 +145,17 @@ def set_user_status(user_id: int):
     payload = request.get_json(silent=True) or {}
     if "is_active" not in payload:
         raise ApiError("is_active is required.", 400, "validation_error")
-    user.is_active = as_bool(payload.get("is_active"), user.is_active)
-    log_activity(current_user.id, "user_status_changed", {"user_id": user.id, "is_active": user.is_active})
+    new_status = as_bool(payload.get("is_active"), user.is_active)
+    status_changed = new_status != user.is_active
+    if status_changed:
+        user.is_active = new_status
+        # Status changes are security events: no existing session may survive.
+        user.session_version += 1
+    log_activity(
+        current_user.id,
+        "user_status_changed",
+        {"user_id": user.id, "is_active": user.is_active, "sessions_invalidated": status_changed},
+    )
     db.session.commit()
     user_data = user.to_dict()
     user_data["is_active"] = user.is_active
