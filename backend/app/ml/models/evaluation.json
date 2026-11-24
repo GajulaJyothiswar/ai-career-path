@@ -1,0 +1,48 @@
+{
+  "model_version": "1.0.0",
+  "selected_model": "LogisticRegression",
+  "selection_metric": "5-fold CV weighted F1 on the training split",
+  "candidate_results": {
+    "DecisionTree": {
+      "cv_f1_weighted_mean": 0.8133,
+      "cv_f1_weighted_std": 0.0361
+    },
+    "RandomForest": {
+      "cv_f1_weighted_mean": 0.9394,
+      "cv_f1_weighted_std": 0.0226
+    },
+    "KNeighbors": {
+      "cv_f1_weighted_mean": 0.9384,
+      "cv_f1_weighted_std": 0.0153
+    },
+    "LogisticRegression": {
+      "cv_f1_weighted_mean": 0.9437,
+      "cv_f1_weighted_std": 0.0107
+    },
+    "NaiveBayes": {
+      "cv_f1_weighted_mean": 0.9121,
+      "cv_f1_weighted_std": 0.0158
+    }
+  },
+  "base_holdout": {
+    "accuracy": 0.9603,
+    "f1_weighted": 0.9577,
+    "f1_macro": 0.9577
+  },
+  "calibrated_holdout": {
+    "accuracy": 0.9524,
+    "f1_weighted": 0.9365,
+    "brier_score": 0.0075,
+    "log_loss": 0.4291
+  },
+  "dataset": {
+    "rows": 630,
+    "classes": 21,
+    "features": 61,
+    "description": "Curated synthetic profiles: 21 career archetypes x 30 controlled variations = 630 labelled rows. Labels reflect the documented career-archetype mapping, not real outcomes.",
+    "source": "curated synthetic profiles from documented career archetypes"
+  },
+  "calibration": "sigmoid (Platt scaling) fitted on the training split only",
+  "trained_at": "2026-11-23T12:42:05.776318+00:00",
+  "caveat": "Probabilities are calibrated with respect to the curated training distribution. They are not real-world admission, placement or success probabilities."
+}

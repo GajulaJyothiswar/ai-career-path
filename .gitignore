@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment / secrets
+.env
+backend/.env
+*.local
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+instance/
+
+# Generated ML artefacts
+*.joblib
+*.pkl
+backend/app/ml/models/*
+!backend/app/ml/models/.gitkeep
+!backend/app/ml/models/evaluation.json
+
+# Node
+node_modules/
+dist/
+.vite/
+npm-debug.log*
+
+# Editors / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+*.log
