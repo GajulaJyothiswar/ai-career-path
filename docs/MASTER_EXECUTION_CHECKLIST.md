@@ -178,16 +178,16 @@
 ## Phase 6 — Production readiness and public deployment preparation
 
 ### Deployment architecture
-- [ ] Design AWS Mumbai (`ap-south-1`) architecture, subject to approval.
-- [ ] Document frontend/CDN, backend, managed PostgreSQL, Redis, workers, object storage, monitoring, backups, WAF and rate limiting.
-- [ ] Prepare cost estimate in INR with explicit assumptions; do not invent live prices.
-- [ ] Do not purchase or provision infrastructure.
+- [x] Designed AWS Mumbai (`ap-south-1`) architecture in `PHASE_6_IMPLEMENTATION_PLAN.md`, subject to approval.
+- [x] Documented frontend/CDN, backend, managed PostgreSQL, Redis, workers, object storage, monitoring, backups, WAF and rate limiting as a proposal only.
+- [ ] Prepare cost estimate in INR with explicit assumptions; the plan contains a formula only, not invented live prices.
+- [x] Confirmed that no infrastructure was purchased or provisioned.
 
 ### Security review
 - [ ] Review authentication, password hashing, sessions, CSRF, rate limiting.
 - [ ] Review tenant isolation and API authorization.
 - [ ] Review SQL injection, XSS, upload validation, secrets, reset flow, logging and dependencies.
-- [ ] Fix or document each finding.
+- [x] Documented each finding in `PHASE_6_FINAL_REPORT.md`; remediation remains gated before production approval.
 
 ### Database reliability
 - [ ] Document automated backups and retention requirements.
@@ -203,11 +203,11 @@
 ### Privacy and legal readiness
 - [ ] Prepare privacy notice and DPDP readiness checklist.
 - [ ] Document consent, guardian consent, access, correction, withdrawal, deletion, retention and incident response.
-- [ ] State clearly that professional legal review is required.
+- [x] Stated clearly in the Phase 6 plan that qualified professional legal review is required before public launch.
 
 ### Final report
-- [ ] Classify every final item as Completed and verified / Implemented but not fully verified / Pending external dependency / Not implemented.
-- [ ] State readiness level: development, staging, production deployment, public launch.
-- [ ] Include Linux runtime status.
-- [ ] Include all commits, branches, test results and remaining issues.
-- [ ] Do not label production-ready or launch-ready without explicit verification and approval.
+- [x] Classified every final item in `PHASE_6_FINAL_REPORT.md` using the four required statuses.
+- [x] Stated readiness levels for development, staging, production deployment and public launch.
+- [x] Included Linux runtime status: pending an actual Linux runner.
+- [x] Included all commits, branches, test results and remaining issues.
+- [x] Did not label the system production-ready or launch-ready without explicit verification and approval.
