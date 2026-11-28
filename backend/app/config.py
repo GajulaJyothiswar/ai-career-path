@@ -230,8 +230,16 @@ class ProductionConfig(Config):
             raise RuntimeError(
                 "Production requires a SECRET_KEY of at least 32 characters."
             )
-        if not os.environ.get("DATABASE_URL"):
+        uri = os.environ.get("DATABASE_URL", "").strip().lower()
+        if not uri:
             raise RuntimeError("Production requires an explicit DATABASE_URL.")
+        if not uri.startswith(
+            ("postgresql://", "postgresql+psycopg://", "postgresql+psycopg2://")
+        ):
+            raise RuntimeError(
+                "Production requires a PostgreSQL DATABASE_URL; SQLite is not "
+                "permitted because tenant RLS is PostgreSQL-only."
+            )
         if not cls.TRUSTED_HOSTS or any(
             not isinstance(host, str) or not host.strip() for host in cls.TRUSTED_HOSTS
         ):

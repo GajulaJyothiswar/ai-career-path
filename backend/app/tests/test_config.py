@@ -193,6 +193,20 @@ def test_production_validation_requires_explicit_database_url(monkeypatch):
         ProductionConfig.validate()
 
 
+def test_production_validation_rejects_non_postgresql_database(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///career_path.db")
+    monkeypatch.setattr(ProductionConfig, "SECRET_KEY", "x" * 64)
+    monkeypatch.setattr(ProductionConfig, "TRUSTED_HOSTS", ["api.example.test"])
+
+    with pytest.raises(RuntimeError, match="PostgreSQL"):
+        ProductionConfig.validate()
+
+    monkeypatch.setenv(
+        "DATABASE_URL", "postgresql+psycopg://pf:pf@db.example.test:5432/pathfinder"
+    )
+    ProductionConfig.validate()
+
+
 def test_security_headers_and_body_limit_are_enforced(app):
     client = app.test_client()
     response = client.get("/api/health")

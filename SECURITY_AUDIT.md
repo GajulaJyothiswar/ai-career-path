@@ -132,12 +132,12 @@ All commands were run from the project directories on 2026-11-23 and repeated fo
 | `python -m pytest app/tests -o addopts="" -q` | **86 passed in 316.54s** |
 | `npm test` | **13 passed** across 4 files |
 | `npm run build` | **Succeeded**; no chunk exceeded Vite's default warning threshold |
-| `python -m flask --app wsgi.py db heads` | Single head **`9c4d7e2a1f60`** |
+| `python -m flask --app wsgi.py db heads` | Single head **`a6b7c8d9e0f1`** on the current branch |
 | Migration copy: `974bb633b3b1 -> b8f1c2d3a4e5 -> 9c4d7e2a1f60` | Passed; `users.session_version` and `guidance_notes.version` present, `users.consent_feedback` absent |
 | Migration downgrade `9c4d7e2a1f60 -> b8f1c2d3a4e5` and upgrade again | Passed on the copy |
 | Migrated DB `PRAGMA foreign_key_check` | `[]` — no violations |
 | Role checks: `python -m pytest app/tests/test_privileged.py app/tests/test_admin_catalogue.py app/tests/test_counsellor_notes.py app/tests/test_student.py app/tests/test_recommendations.py -o addopts="" -q` | **28 passed in 162.44s** — student, admin, and counsellor paths including RBAC matrix, admin catalogue CRUD, counsellor assignment gating/note concurrency, and student recommendation/gap/roadmap/feedback flows |
-| Demo DB safety | `backend/instance/career_path.db` was backed up, then upgraded to head `9c4d7e2a1f60`. Verified `session_version` and `guidance_notes.version` present, `consent_feedback` absent, `rate_limit_counters` present, and `PRAGMA foreign_key_check` empty. |
+| Demo DB safety | `backend/instance/career_path.db` remains at baseline head `9c4d7e2a1f60` with SHA-256 `66DA735A29E85BF247940670B89F93416B65EDD16D051CAE78400400A2707D37`. Later tenant/onboarding/guidance migrations were applied only to PostgreSQL `pathfinder_staging`, now at `a6b7c8d9e0f1`. |
 
 ---
 
@@ -152,7 +152,7 @@ All commands were run from the project directories on 2026-11-23 and repeated fo
 7. **Counsellor task notes.** Task-level counsellor notes are stored, editable by counsellors, and rendered to students on the roadmap page. Concurrency applies only to `GuidanceNote`, not to task notes.
 8. **Admin catalogue scope.** Catalogue management now provides validated CRUD and eligibility/required-skill management, but it is not a full content-management workflow with approvals, version history, or scheduled publishing.
 9. **ML metrics are curated-synthetic.** The reported evaluation describes controlled archetype variations, not real-world accuracy. Do not present the scores as admissions, placement, or success probabilities.
-10. **Frontend test scope.** Frontend tests cover utilities and axios/CSRF behavior (13 tests). No component tests were added for the catalogue manager or reset-token UI; those paths were verified through tests/build and manual design review, not component-level automation.
+10. **Frontend test scope.** Frontend tests cover utilities and axios/CSRF behavior (25 tests across 6 files after Phase 5). No component tests were added for the catalogue manager or reset-token UI; those paths were verified through API/staging tests, the production build and manual design review, not component-level automation.
 11. **Roadmap slug.** The route slug can change between recommendation selection and roadmap generation, so a rapid UI change could generate a roadmap for a different career than the card originally clicked.
 
 ---

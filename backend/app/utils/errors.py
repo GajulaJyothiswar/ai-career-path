@@ -127,6 +127,7 @@ def register_error_handlers(app) -> None:
     def handle_unexpected_error(error: Exception):
         # ApiError and HTTP exceptions are handled above; anything else is a bug.
         # Never log or return raw exception text: it may contain personal data.
+        db.session.rollback()
         app.logger.error(
             "Unhandled %s at %s %s",
             type(error).__name__,
