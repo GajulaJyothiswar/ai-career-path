@@ -43,6 +43,6 @@
     "source": "curated synthetic profiles from documented career archetypes"
   },
   "calibration": "sigmoid (Platt scaling) fitted on the training split only",
-  "trained_at": "2026-11-23T12:42:05.776318+00:00",
+  "trained_at": "2026-11-28T18:02:50.815317+00:00",
   "caveat": "Probabilities are calibrated with respect to the curated training distribution. They are not real-world admission, placement or success probabilities."
 }
