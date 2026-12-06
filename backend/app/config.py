@@ -65,10 +65,10 @@ class Config:
     SECURITY_HEADERS_ENABLED = True
 
     SESSION_COOKIE_HTTPONLY = True
-    SESSION_COOKIE_SAMESITE = "Lax"
+    SESSION_COOKIE_SAMESITE = "None"
     SESSION_COOKIE_SECURE = _bool("SESSION_COOKIE_SECURE", False)
     REMEMBER_COOKIE_HTTPONLY = True
-    REMEMBER_COOKIE_SAMESITE = "Lax"
+    REMEMBER_COOKIE_SAMESITE = "None"
     REMEMBER_COOKIE_SECURE = _bool("REMEMBER_COOKIE_SECURE", False)
     PERMANENT_SESSION_LIFETIME = timedelta(days=7)
     REMEMBER_COOKIE_DURATION = timedelta(days=30)
@@ -78,7 +78,7 @@ class Config:
     CSRF_HEADER_NAME = "X-CSRF-Token"
     CSRF_COOKIE_NAME = "pf_csrf_token"
     CSRF_COOKIE_HTTPONLY = False
-    CSRF_COOKIE_SAMESITE = "Lax"
+    CSRF_COOKIE_SAMESITE = "None"
     CSRF_COOKIE_SECURE = False
 
     # Deployment controls. Proxy headers are ignored unless explicitly trusted.
