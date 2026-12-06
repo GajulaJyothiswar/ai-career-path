@@ -131,14 +131,13 @@ class Config:
     PASSWORD_RESET_EXPIRY_MINUTES = _int("PASSWORD_RESET_EXPIRY_MINUTES", 30)
     INVITATION_EXPIRY_HOURS = _int("INVITATION_EXPIRY_HOURS", 72)
 
+    ML_DIR = Path(__file__).resolve().parent / "ml"
+    MODEL_DIR = ML_DIR / "models"
+    DATA_DIR = ML_DIR / "data"
 
-ML_DIR = Path(__file__).resolve().parent / "ml"
-MODEL_DIR = ML_DIR / "models"
-DATA_DIR = ML_DIR / "data"
-
-if not os.environ.get("VERCEL"):
-    MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if not os.environ.get("VERCEL"):
+        MODEL_DIR.mkdir(parents=True, exist_ok=True)
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
 
     @classmethod
     def validate(cls) -> None:
