@@ -11,7 +11,7 @@ from flask_login import LoginManager, logout_user
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .api import register_blueprints
-from .config import get_config
+from .config import INSTANCE_DIR, get_config
 from .extensions import cors, db, login_manager, mail, migrate
 from .utils.csrf import csrf_protect, refresh_csrf_cookie
 from .utils.errors import ApiError, register_error_handlers
@@ -21,7 +21,11 @@ def create_app(config_name: str | None = None) -> Flask:
     config = get_config(config_name)
     config.validate()
 
-    app = Flask(__name__, instance_relative_config=False)
+    app = Flask(
+    __name__,
+    instance_path=str(INSTANCE_DIR),
+    instance_relative_config=False,
+)
     app.config.from_object(config)
 
     if app.config.get("TRUST_PROXY_HEADERS"):

@@ -10,7 +10,12 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
-INSTANCE_DIR = BACKEND_DIR / "instance"
+
+if os.environ.get("VERCEL"):
+    INSTANCE_DIR = Path("/tmp/pathfinder-instance")
+else:
+    INSTANCE_DIR = BACKEND_DIR / "instance"
+
 INSTANCE_DIR.mkdir(parents=True, exist_ok=True)
 
 load_dotenv(BACKEND_DIR / ".env")
